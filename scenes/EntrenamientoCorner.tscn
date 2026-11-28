@@ -1,4 +1,4 @@
-[gd_scene load_steps=34 format=3 uid="uid://d5entrenamientocorner01"]
+[gd_scene format=3 uid="uid://nm5x0oghe3wu"]
 
 [ext_resource type="Script" path="res://scripts/CamaraTransmision.gd" id="1_camara_script"]
 [ext_resource type="PackedScene" path="res://scenes/Balon3D.tscn" id="2_balon3d_scene"]

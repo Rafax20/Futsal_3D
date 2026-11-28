@@ -252,7 +252,7 @@ func registrar_linea_accion_ejecutada(tipo: String, origen: Vector3, destino: Ve
 	_linea_ejecutada_es_elevado = es_elevado
 	var es_hueco_l: bool = (tipo == "HUECO" or tipo == "HUECO_IMPRESIONANTE")
 	var es_pase_l: bool = (tipo == "PASE" or tipo == "PASE_IMPRESIONANTE")
-	_duracion_linea_ejecutada = 0.62 if es_hueco_l else (0.44 if es_pase_l else 0.28)
+	_duracion_linea_ejecutada = 0.90 if es_hueco_l else (0.78 if es_pase_l else 0.48)
 	_t_linea_ejecutada = _duracion_linea_ejecutada
 	queue_redraw()
 
@@ -448,23 +448,14 @@ func _dibujar_guias_juego_abierto() -> void:
 		mostrar_barra = true
 		if _accion_cargando == "PASE":
 			es_barra_impresionante = (_gesto_pase_detectado == Jugador3D.TipoPase.IMPRESIONANTE)
-			datos_linea = jugador.calcular_previsualizacion_pase(_potencia_acumulada, _gesto_pase_detectado)
 		elif _accion_cargando == "HUECO":
 			es_barra_impresionante = (_gesto_hueco_detectado == Jugador3D.TipoHueco.IMPRESIONANTE)
-			datos_linea = jugador.calcular_previsualizacion_hueco(_potencia_acumulada, _gesto_hueco_detectado)
 		elif _accion_cargando == "TIRO":
 			es_barra_impresionante = (_gesto_tiro_detectado == Jugador3D.TipoTiro.IMPRESIONANTE)
-			datos_linea = jugador.calcular_previsualizacion_tiro(_potencia_acumulada, _gesto_tiro_detectado)
 	elif jugador.tiene_windup_activo() and jugador._windup_es_impresionante and not _modo_defensivo_actual:
 		pot_barra = jugador._windup_potencia
 		mostrar_barra = true
 		es_barra_impresionante = true
-		if jugador._windup_tipo_accion == "PASE":
-			datos_linea = jugador.calcular_previsualizacion_pase(jugador._windup_potencia, jugador._windup_subtipo)
-		elif jugador._windup_tipo_accion == "HUECO":
-			datos_linea = jugador.calcular_previsualizacion_hueco(jugador._windup_potencia, jugador._windup_subtipo)
-		elif jugador._windup_tipo_accion == "TIRO":
-			datos_linea = jugador.calcular_previsualizacion_tiro(jugador._windup_potencia, jugador._windup_subtipo)
 	elif jugador.tiene_buffer_primer_toque() and not _modo_defensivo_actual:
 		var acc_b: String = jugador._buffer_accion_primer_toque
 		var pot_b: float = jugador._buffer_potencia_primer_toque
@@ -473,15 +464,14 @@ func _dibujar_guias_juego_abierto() -> void:
 		mostrar_barra = true
 		if acc_b == "PASE":
 			es_barra_impresionante = (sub_b == Jugador3D.TipoPase.IMPRESIONANTE)
-			datos_linea = jugador.calcular_previsualizacion_pase(pot_b, sub_b)
 		elif acc_b == "HUECO":
 			es_barra_impresionante = (sub_b == Jugador3D.TipoHueco.IMPRESIONANTE)
-			datos_linea = jugador.calcular_previsualizacion_hueco(pot_b, sub_b)
 		elif acc_b == "TIRO":
 			es_barra_impresionante = (sub_b == Jugador3D.TipoTiro.IMPRESIONANTE)
-			datos_linea = jugador.calcular_previsualizacion_tiro(pot_b, sub_b)
-	elif _t_linea_ejecutada > 0.0 and _linea_ejecutada_tipo != "":
-		alpha_linea = clampf(_t_linea_ejecutada / maxf(0.05, _duracion_linea_ejecutada), 0.0, 1.0)
+
+	if _t_linea_ejecutada > 0.0 and _linea_ejecutada_tipo != "":
+		var prog_vida: float = clampf(_t_linea_ejecutada / maxf(0.05, _duracion_linea_ejecutada), 0.0, 1.0)
+		alpha_linea = clampf(prog_vida / 0.35, 0.0, 1.0)
 		datos_linea = {
 			"tipo": _linea_ejecutada_tipo,
 			"origen": _linea_ejecutada_origen,
@@ -501,8 +491,8 @@ func _dibujar_guias_juego_abierto() -> void:
 		var es_imp_l: bool = tipo_l.ends_with("_IMPRESIONANTE")
 
 		if tipo_l == "PASE" or tipo_l == "PASE_IMPRESIONANTE":
-			var col_cuerpo_p: Color = Color(0.68, 0.34, 1.0, 0.48 * alpha_linea) if es_imp_l else Color(0.96, 0.98, 1.0, 0.34 * alpha_linea)
-			var col_borde_p: Color = Color(0.86, 0.58, 1.0, 0.94 * alpha_linea) if es_imp_l else Color(0.98, 0.99, 1.0, 0.78 * alpha_linea)
+			var col_pase: Color = Color(0.76, 0.52, 0.98, 0.48 * alpha_linea) if es_imp_l else Color(0.855, 0.886, 0.894, 0.38 * alpha_linea)
+			var col_cursor_p: Color = Color(0.86, 0.58, 1.0, 0.82 * alpha_linea) if es_imp_l else Color(0.86, 0.89, 0.90, 0.76 * alpha_linea)
 			if es_elevado:
 				var pts_elev: PackedVector2Array = PackedVector2Array()
 				for idx_e: int in range(13):
@@ -512,27 +502,19 @@ func _dibujar_guias_juego_abierto() -> void:
 					if not camara.is_position_behind(p_e):
 						pts_elev.append(camara.unproject_position(p_e))
 				if pts_elev.size() >= 2:
-					draw_polyline(pts_elev, col_borde_p, 3.6, true)
+					draw_polyline(pts_elev, col_pase, 2.2, true)
 			elif not camara.is_position_behind(orig_3d) and not camara.is_position_behind(dest_3d):
 				var p_o_pase: Vector2 = camara.unproject_position(orig_3d)
 				var p_d_pase: Vector2 = camara.unproject_position(dest_3d)
-				_dibujar_flecha_terreno_2d(
-					p_o_pase,
-					p_d_pase,
-					col_cuerpo_p,
-					col_borde_p,
-					6.4 if es_imp_l else 5.2,
-					3.0 if es_imp_l else 2.4,
-					true
-				)
+				draw_line(p_o_pase, p_d_pase, col_pase, 2.8 if es_imp_l else 2.4, true)
 			if rec_j != null:
 				var pos_cab_p: Vector3 = rec_j.global_position + Vector3(0.0, 2.18, 0.0)
 				if not camara.is_position_behind(pos_cab_p):
-					_dibujar_cursor_triangulo_invertido(camara.unproject_position(pos_cab_p), col_borde_p, 1.08 if es_imp_l else 1.0)
+					_dibujar_cursor_triangulo_invertido(camara.unproject_position(pos_cab_p), col_cursor_p, 1.04 if es_imp_l else 0.95)
 					rec_marcado = true
 		elif tipo_l == "HUECO" or tipo_l == "HUECO_IMPRESIONANTE":
-			var col_cuerpo_h: Color = Color(0.68, 0.34, 1.0, 0.50 * alpha_linea) if es_imp_l else Color(0.24, 0.92, 0.61, 0.44 * alpha_linea)
-			var col_borde_h: Color = Color(0.88, 0.60, 1.0, 0.95 * alpha_linea) if es_imp_l else Color(0.45, 1.0, 0.76, 0.90 * alpha_linea)
+			var col_hueco: Color = Color(0.76, 0.52, 0.98, 0.48 * alpha_linea) if es_imp_l else Color(0.855, 0.886, 0.894, 0.38 * alpha_linea)
+			var col_cursor_h: Color = Color(0.88, 0.60, 1.0, 0.84 * alpha_linea) if es_imp_l else Color(0.86, 0.89, 0.90, 0.76 * alpha_linea)
 			if es_elevado:
 				var pts_h_elev: PackedVector2Array = PackedVector2Array()
 				for idx_he: int in range(13):
@@ -542,43 +524,26 @@ func _dibujar_guias_juego_abierto() -> void:
 					if not camara.is_position_behind(p_he):
 						pts_h_elev.append(camara.unproject_position(p_he))
 				if pts_h_elev.size() >= 2:
-					draw_polyline(pts_h_elev, col_borde_h, 3.8, true)
-			if not camara.is_position_behind(orig_3d) and not camara.is_position_behind(dest_3d):
+					draw_polyline(pts_h_elev, col_hueco, 2.2, true)
+			elif not camara.is_position_behind(orig_3d) and not camara.is_position_behind(dest_3d):
 				var p_o_hueco: Vector2 = camara.unproject_position(orig_3d)
 				var p_d_hueco: Vector2 = camara.unproject_position(dest_3d)
-				if not es_elevado:
-					_dibujar_flecha_terreno_2d(
-						p_o_hueco,
-						p_d_hueco,
-						col_cuerpo_h,
-						col_borde_h,
-						7.6 if es_imp_l else 6.8,
-						3.4 if es_imp_l else 2.8,
-						true
-					)
-				if rec_j != null:
-					var pos_rec_suelo: Vector3 = Vector3(rec_j.global_position.x, 0.14, rec_j.global_position.z)
-					if not camara.is_position_behind(pos_rec_suelo):
-						var p_rec_2d: Vector2 = camara.unproject_position(pos_rec_suelo)
-						draw_dashed_line(p_rec_2d, p_d_hueco, Color(col_borde_h.r, col_borde_h.g, col_borde_h.b, 0.55 * alpha_linea), 1.8, 7.0, true)
+				var dir_h: Vector2 = p_d_hueco - p_o_hueco
+				if dir_h.length_squared() >= 4.0:
+					var perp_h: Vector2 = Vector2(-dir_h.y, dir_h.x).normalized() * 2.1
+					draw_line(p_o_hueco + perp_h, p_d_hueco + perp_h, col_hueco, 1.9, true)
+					draw_line(p_o_hueco - perp_h, p_d_hueco - perp_h, col_hueco, 1.9, true)
 			if rec_j != null:
 				var pos_cab_h: Vector3 = rec_j.global_position + Vector3(0.0, 2.18, 0.0)
 				if not camara.is_position_behind(pos_cab_h):
-					_dibujar_cursor_triangulo_invertido(camara.unproject_position(pos_cab_h), col_borde_h, 1.12 if es_imp_l else 1.05)
+					_dibujar_cursor_triangulo_invertido(camara.unproject_position(pos_cab_h), col_cursor_h, 1.06 if es_imp_l else 0.98)
 					rec_marcado = true
 		elif tipo_l == "TIRO" or tipo_l == "TIRO_IMPRESIONANTE":
 			if not camara.is_position_behind(orig_3d) and not camara.is_position_behind(dest_3d):
 				var p_o_tiro: Vector2 = camara.unproject_position(orig_3d)
 				var p_d_tiro: Vector2 = camara.unproject_position(dest_3d)
-				_dibujar_flecha_terreno_2d(
-					p_o_tiro,
-					p_d_tiro,
-					Color(0.66, 0.30, 1.0, 0.46 * alpha_linea) if es_imp_l else Color(0.18, 0.92, 0.54, 0.36 * alpha_linea),
-					Color(0.88, 0.58, 1.0, 0.92 * alpha_linea) if es_imp_l else Color(0.62, 1.0, 0.82, 0.78 * alpha_linea),
-					5.5 if es_imp_l else 4.5,
-					24.0 if es_imp_l else 22.0,
-					false
-				)
+				var col_tiro: Color = Color(0.76, 0.52, 0.98, 0.50 * alpha_linea) if es_imp_l else Color(0.855, 0.886, 0.894, 0.42 * alpha_linea)
+				draw_line(p_o_tiro, p_d_tiro, col_tiro, 3.0 if es_imp_l else 2.6, true)
 
 	# Cursores huecos sobre próximo defensor (Defensa) o desmarque activo Pasa y Corre (Ataque)
 	if _modo_defensivo_actual:
@@ -599,7 +564,7 @@ func _dibujar_guias_juego_abierto() -> void:
 				if comp_loc._t_desmarque_ofensivo > 0.0:
 					var pt_cab_dm: Vector3 = comp_loc.global_position + Vector3(0.0, 2.18, 0.0)
 					if not camara.is_position_behind(pt_cab_dm):
-						_dibujar_cursor_triangulo_invertido(camara.unproject_position(pt_cab_dm), Color(0.24, 0.92, 0.61, 0.72), 0.90)
+						_dibujar_cursor_triangulo_invertido(camara.unproject_position(pt_cab_dm), Color(0.86, 0.89, 0.90, 0.72), 0.90)
 					break
 
 	if _marcador_caida_corner_activo and _t_marcador_caida_corner > 0.0:

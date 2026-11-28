@@ -20,6 +20,17 @@ func _ready() -> void:
 		area_gol_der.body_entered.connect(_on_gol_arco_derecho)
 	if balon and not balon.gol_detectado.is_connected(_on_balon_gol_detectado):
 		balon.gol_detectado.connect(_on_balon_gol_detectado)
+	if balon and not balon.linea_fondo_cruzada_fuera.is_connected(_on_balon_linea_fondo_fuera):
+		balon.linea_fondo_cruzada_fuera.connect(_on_balon_linea_fondo_fuera)
+
+
+func _on_balon_linea_fondo_fuera(pos_cruce: Vector3, _es_derecho: bool) -> void:
+	if gestor and gestor.estado != GestorPartido.EstadoPartido.EN_JUEGO:
+		return
+	if balon == null or not is_instance_valid(balon) or balon.esta_fuera_de_juego:
+		return
+	balon.esta_fuera_de_juego = true
+	_procesar_saque_fondo(pos_cruce)
 
 
 func _on_balon_gol_detectado(es_arco_derecho: bool) -> void:
@@ -64,8 +75,8 @@ func _physics_process(_delta: float) -> void:
 	
 	var pos: Vector3 = balon.global_position
 	
-	# 1. Comprobación de líneas de banda laterales (|Z| > 10.05 m dentro del largo |X| <= 20.0 m)
-	if abs(pos.z) > 10.05 and abs(pos.x) <= 20.0:
+	# 1. Comprobación de líneas de banda laterales (|Z| > 10.05 m dentro del largo |X| < 20.05 m)
+	if absf(pos.z) > 10.05 and absf(pos.x) < 20.05:
 		_procesar_saque_de_banda(pos)
 		return
 	

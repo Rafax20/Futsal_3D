@@ -22,20 +22,21 @@ radial_segments = 24
 rings = 1
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_indicador"]
+transparency = 1
 shading_mode = 0
-albedo_color = Color(0.15, 0.95, 0.55, 1)
+albedo_color = Color(0.86, 0.89, 0.9, 0.68)
 
 [sub_resource type="TorusMesh" id="TorusMesh_indicador"]
 material = SubResource("StandardMaterial3D_indicador")
-inner_radius = 0.46
-outer_radius = 0.56
+inner_radius = 0.49
+outer_radius = 0.55
 rings = 24
 ring_segments = 8
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_flecha_guia"]
 transparency = 1
 shading_mode = 0
-albedo_color = Color(0.35, 0.88, 1, 0.65)
+albedo_color = Color(0.86, 0.89, 0.9, 0.72)
 
 [sub_resource type="BoxMesh" id="BoxMesh_flecha_cuerpo"]
 material = SubResource("StandardMaterial3D_flecha_guia")
@@ -43,7 +44,7 @@ size = Vector3(0.18, 0.014, 0.72)
 
 [sub_resource type="PrismMesh" id="PrismMesh_flecha_punta"]
 material = SubResource("StandardMaterial3D_flecha_guia")
-size = Vector3(0.48, 0.46, 0.014)
+size = Vector3(0.3, 0.22, 0.012)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_control_balon"]
 size = Vector3(0.95, 0.55, 0.85)
@@ -97,12 +98,13 @@ visible = false
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.028, 0)
 
 [node name="CuerpoFlecha" type="MeshInstance3D" parent="FlechaGuiaPase"]
+visible = false
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.92)
 cast_shadow = 0
 mesh = SubResource("BoxMesh_flecha_cuerpo")
 
 [node name="PuntaFlecha" type="MeshInstance3D" parent="FlechaGuiaPase"]
-transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, -1.46)
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, -0.74)
 cast_shadow = 0
 mesh = SubResource("PrismMesh_flecha_punta")
 

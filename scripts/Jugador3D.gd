@@ -497,9 +497,10 @@ func _inicializar_flecha_guia_pase() -> void:
 	_mat_flecha_guia = StandardMaterial3D.new()
 	_mat_flecha_guia.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_mat_flecha_guia.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_flecha_guia.albedo_color = Color(0.35, 0.88, 1.0, 0.58)
+	_mat_flecha_guia.albedo_color = Color(0.86, 0.89, 0.90, 0.72)
 	if cuerpo_flecha_mesh:
 		cuerpo_flecha_mesh.material_override = _mat_flecha_guia
+		cuerpo_flecha_mesh.visible = false
 	if punta_flecha_mesh:
 		punta_flecha_mesh.material_override = _mat_flecha_guia
 	flecha_guia_pase.visible = es_controlado
@@ -510,17 +511,17 @@ func _asegurar_materiales_anillo() -> void:
 		_mat_anillo_trote = StandardMaterial3D.new()
 		_mat_anillo_trote.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_mat_anillo_trote.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_mat_anillo_trote.albedo_color = Color(0.96, 0.98, 1.0, 0.78)
+		_mat_anillo_trote.albedo_color = Color(0.86, 0.89, 0.90, 0.68)
 	if _mat_anillo_sprint == null:
 		_mat_anillo_sprint = StandardMaterial3D.new()
 		_mat_anillo_sprint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_mat_anillo_sprint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_mat_anillo_sprint.albedo_color = Color(0.04, 0.94, 0.82, 0.94)
+		_mat_anillo_sprint.albedo_color = Color(0.90, 0.93, 0.95, 0.80)
 	if _mat_anillo_opcion == null:
 		_mat_anillo_opcion = StandardMaterial3D.new()
 		_mat_anillo_opcion.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_mat_anillo_opcion.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_mat_anillo_opcion.albedo_color = Color(0.24, 0.92, 0.62, 0.42)
+		_mat_anillo_opcion.albedo_color = Color(0.86, 0.89, 0.90, 0.34)
 	if _mat_anillo_apretar == null:
 		_mat_anillo_apretar = StandardMaterial3D.new()
 		_mat_anillo_apretar.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -528,25 +529,21 @@ func _asegurar_materiales_anillo() -> void:
 		_mat_anillo_apretar.albedo_color = Color(0.66, 0.34, 1.0, 0.94)
 
 
-## Actualiza color y escala del anillo bajo los pies según estado (blanco trote / cian sprint / violeta apretar-impresionante / menta apoyo)
+## Actualiza color y escala del anillo bajo los pies del jugador controlado estilo eFootball
 func _actualizar_indicador_control_visual() -> void:
 	if indicador_control == null:
 		return
 	_asegurar_materiales_anillo()
-	var debe_verse: bool = (es_controlado or es_opcion_de_pase) and not _en_entrada and not esta_expulsado
+	var debe_verse: bool = es_controlado and not _en_entrada and not esta_expulsado
 	indicador_control.visible = debe_verse
 	if not debe_verse:
 		return
-	if es_controlado:
-		if (_t_windup_accion > 0.0 and _windup_es_impresionante) or (_apretar_defensivo_activo and not tiene_posesion):
-			indicador_control.material_override = _mat_anillo_apretar
-			indicador_control.scale = Vector3(1.10, 1.0, 1.10)
-		else:
-			indicador_control.material_override = _mat_anillo_sprint if sprint_activo else _mat_anillo_trote
-			indicador_control.scale = Vector3(1.06, 1.0, 1.06) if sprint_activo else Vector3.ONE
+	if (_t_windup_accion > 0.0 and _windup_es_impresionante) or (_apretar_defensivo_activo and not tiene_posesion):
+		indicador_control.material_override = _mat_anillo_apretar
+		indicador_control.scale = Vector3(1.10, 1.0, 1.10)
 	else:
-		indicador_control.material_override = _mat_anillo_opcion
-		indicador_control.scale = Vector3(0.92, 1.0, 0.92)
+		indicador_control.material_override = _mat_anillo_sprint if sprint_activo else _mat_anillo_trote
+		indicador_control.scale = Vector3(1.06, 1.0, 1.06) if sprint_activo else Vector3.ONE
 
 
 ## Descubre e inicializa las mallas (`Ch38_*`), texturas embebidas y huesos del modelo importado `Jugador_Futsal.glb`
@@ -1834,7 +1831,7 @@ func _physics_process(delta: float) -> void:
 			global_position.z = clampf(global_position.z, -11.9, 11.5)
 		else:
 			global_position.x = clampf(global_position.x, -20.2, 20.2)
-			global_position.z = clampf(global_position.z, -11.9, 10.5)
+			global_position.z = clampf(global_position.z, -11.2, 11.2)
 	
 	# Gravedad básica
 	if not is_on_floor():
@@ -1913,9 +1910,8 @@ func _physics_process(delta: float) -> void:
 		_evaluar_colisiones_esqueleto_arquero(delta)
 
 
-## Actualiza la Flecha Guía de Pase y Apuntamiento en el plano XZ bajo los pies del jugador controlado:
-## - Se orienta dinámicamente hacia la dirección del joystick.
-## - Si detecta un compañero viable en el cono de visión, resalta su color/longitud y se orienta hacia el receptor previsto.
+## Actualiza el triángulo direccional bajo el borde exterior del anillo del jugador controlado:
+## - Gira 360° libremente hacia la dirección del joystick sin engancharse rígidamente a compañeros.
 func _actualizar_flecha_guia_pase(delta: float) -> void:
 	if flecha_guia_pase == null:
 		return
@@ -1925,6 +1921,8 @@ func _actualizar_flecha_guia_pase(delta: float) -> void:
 		return
 	
 	flecha_guia_pase.visible = true
+	if cuerpo_flecha_mesh != null:
+		cuerpo_flecha_mesh.visible = false
 	
 	var dir_frente: Vector3 = -global_transform.basis.z
 	dir_frente.y = 0.0
@@ -1937,40 +1935,16 @@ func _actualizar_flecha_guia_pase(delta: float) -> void:
 	dir_apuntado.y = 0.0
 	dir_apuntado = dir_apuntado.normalized() if dir_apuntado.length_squared() > 0.001 else dir_frente
 	
-	var receptor_viable: Jugador3D = null
-	if tiene_posesion or _en_posicion_saque:
-		var candidato: Jugador3D = _buscar_mejor_receptor(dir_apuntado)
-		if candidato != null:
-			var hacia_cand: Vector3 = candidato.global_position - global_position
-			hacia_cand.y = 0.0
-			if hacia_cand.length_squared() > 0.04:
-				var dir_cand: Vector3 = hacia_cand.normalized()
-				if dir_apuntado.dot(dir_cand) >= 0.28:
-					receptor_viable = candidato
-	
-	if receptor_viable != null:
-		var dir_receptor: Vector3 = receptor_viable.global_position - global_position
-		dir_receptor.y = 0.0
-		dir_receptor = dir_receptor.normalized() if dir_receptor.length_squared() > 0.001 else dir_apuntado
-		var angulo_receptor: float = atan2(-dir_receptor.x, -dir_receptor.z)
-		flecha_guia_pase.global_rotation = Vector3(
-			0.0,
-			lerp_angle(flecha_guia_pase.global_rotation.y, angulo_receptor, clampf(18.0 * delta, 0.0, 1.0)),
-			0.0
-		)
-		flecha_guia_pase.scale = flecha_guia_pase.scale.lerp(Vector3(1.15, 1.0, 1.26), clampf(14.0 * delta, 0.0, 1.0))
-		if _mat_flecha_guia != null:
-			_mat_flecha_guia.albedo_color = Color(0.24, 0.95, 0.64, 0.86)
-	else:
-		var angulo_joy: float = atan2(-dir_apuntado.x, -dir_apuntado.z)
-		flecha_guia_pase.global_rotation = Vector3(
-			0.0,
-			lerp_angle(flecha_guia_pase.global_rotation.y, angulo_joy, clampf(20.0 * delta, 0.0, 1.0)),
-			0.0
-		)
-		flecha_guia_pase.scale = flecha_guia_pase.scale.lerp(Vector3(1.0, 1.0, 1.0), clampf(14.0 * delta, 0.0, 1.0))
-		if _mat_flecha_guia != null:
-			_mat_flecha_guia.albedo_color = Color(0.06, 0.94, 0.84, 0.72) if sprint_activo else Color(0.94, 0.97, 1.0, 0.58)
+	var angulo_joy: float = atan2(-dir_apuntado.x, -dir_apuntado.z)
+	flecha_guia_pase.global_rotation = Vector3(
+		0.0,
+		lerp_angle(flecha_guia_pase.global_rotation.y, angulo_joy, clampf(24.0 * delta, 0.0, 1.0)),
+		0.0
+	)
+	flecha_guia_pase.scale = Vector3.ONE
+	if _mat_flecha_guia != null:
+		var en_violeta: bool = (_t_windup_accion > 0.0 and _windup_es_impresionante) or (_apretar_defensivo_activo and not tiene_posesion)
+		_mat_flecha_guia.albedo_color = Color(0.76, 0.50, 0.98, 0.86) if en_violeta else Color(0.86, 0.89, 0.90, 0.72)
 
 
 ## Desplaza al jugador trotando desde el banquillo hacia su posición inicial durante el estado ENTRADA
@@ -3189,7 +3163,11 @@ func ejecutar_pase(potencia: float = 0.5, tipo_pase: int = TipoPase.RASO, sin_wi
 		var gestor_sc2: Node = get_tree().get_first_node_in_group("gestor_partido")
 		if gestor_sc2 and gestor_sc2.has_method("notificar_toque_saque_centro"):
 			gestor_sc2.notificar_toque_saque_centro()
-		if posicion_tactica == "PORTERO" and equipo == Equipo.LOCAL and es_controlado:
+		if era_controlado_local:
+			var comp_cercano: Jugador3D = obtener_local_mas_cercano(dest_def_hud, self)
+			if comp_cercano != null and comp_cercano.global_position.distance_to(dest_def_hud) < global_position.distance_to(dest_def_hud) * 0.85:
+				_transferir_control_a(comp_cercano)
+		elif posicion_tactica == "PORTERO" and equipo == Equipo.LOCAL and es_controlado:
 			cambiar_a_mas_cercano_al_balon(false)
 
 
@@ -3883,6 +3861,8 @@ func _buscar_mejor_receptor(direccion: Vector3, potencia_norm: float = 0.5) -> J
 		if nodo == self or not (nodo is Jugador3D):
 			continue
 		var jug: Jugador3D = nodo as Jugador3D
+		if jug.esta_expulsado:
+			continue
 		
 		var vector_hacia: Vector3 = (jug.global_position - global_position)
 		vector_hacia.y = 0.0
@@ -3902,26 +3882,27 @@ func _buscar_mejor_receptor(direccion: Vector3, potencia_norm: float = 0.5) -> J
 					mejor = jug
 			continue
 		
-		# Bonificación si el compañero está desmarcado o si tiene activa la bandera de prioridad "Pasa y Corre" (es_opcion_de_pase)
 		var presion_comp: float = jug.calcular_presion_rival()
 		var bonus_desmarque: float = (1.0 - presion_comp) * 0.45
-		var bonus_pasa_y_corre: float = 0.90 if jug.es_opcion_de_pase else 0.0
-		# Ponderación dinámica de distancia según carga de potencia:
-		# Potencia baja (< 0.55): mayor prioridad a compañero cercano (-dist * 0.10)
-		# Potencia alta (>= 0.55): mayor prioridad al segundo o más lejano en la misma línea (+dist * 0.12)
-		var peso_distancia: float = -dist * 0.10 if potencia_norm < 0.55 else dist * 0.12
-		var puntaje: float = similitud_angulo * 2.2 + peso_distancia + bonus_desmarque + bonus_pasa_y_corre + (vision_pase * 0.005)
+		var es_corredor_pared: bool = (jug._t_desmarque_ofensivo > 0.0)
+		var bonus_pasa_y_corre: float = 0.35 if es_corredor_pared else 0.0
+		var dist_ideal: float = lerpf(4.5, 16.5, clampf(potencia_norm, 0.0, 1.0))
+		var peso_distancia: float = -absf(dist - dist_ideal) * 0.085
+		var puntaje: float = similitud_angulo * 3.0 + peso_distancia + bonus_desmarque + bonus_pasa_y_corre + (vision_pase * 0.004)
 		
 		if puntaje > mejor_puntaje_fallback:
 			mejor_puntaje_fallback = puntaje
 			fallback_campo = jug
 		
-		if (similitud_angulo > 0.05 or jug.es_opcion_de_pase) and puntaje > mejor_puntuacion:
+		var umbral_cono: float = 0.25 if es_corredor_pared else 0.40
+		if similitud_angulo >= umbral_cono and puntaje > mejor_puntuacion:
 			mejor_puntuacion = puntaje
 			mejor = jug
 	
 	if mejor != null:
 		return mejor
+	if es_controlado:
+		return null
 	return fallback_campo
 
 
@@ -4723,7 +4704,7 @@ func _comportamiento_ataque_local(pos_balon: Vector3, _balon: Balon3D) -> void:
 		return
 	
 	_estado_ia = EstadoIA.DESMARQUE_APOYO
-	es_opcion_de_pase = true
+	es_opcion_de_pase = false
 	
 	# Balón suelto propio (rebote tras tiro/pase): el jugador local IA más cercano persigue el rechace
 	# (mismo criterio que la defensa local: solo si ningún humano controlado está más cerca)
