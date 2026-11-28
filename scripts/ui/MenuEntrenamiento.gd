@@ -47,13 +47,15 @@ func _on_modo_seleccionado(nombre_modo: String) -> void:
 		"Tiro Libre":
 			get_tree().change_scene_to_file("res://scenes/EntrenamientoTiroLibre.tscn")
 		"Entrenamiento Ofensivo":
-			var msg_ofensivo: String = "Próximamente entrenamiento: Entrenamiento Ofensivo"
-			print(msg_ofensivo)
-			_mostrar_aviso_temporal(msg_ofensivo)
+			if GameManager:
+				GameManager.cargar_entrenamiento_ofensivo()
+			else:
+				get_tree().change_scene_to_file("res://scenes/Cancha3D.tscn")
 		"Partido de Práctica":
-			var msg_practica: String = "Próximamente entrenamiento: Partido de Práctica"
-			print(msg_practica)
-			_mostrar_aviso_temporal(msg_practica)
+			if GameManager:
+				GameManager.cargar_partido_practica()
+			else:
+				get_tree().change_scene_to_file("res://scenes/Cancha3D.tscn")
 		"Córner":
 			var msg_corner: String = "Próximamente entrenamiento: Córner"
 			print(msg_corner)

@@ -88,6 +88,7 @@ var _camara_referencia: CamaraTransmision = null
 var color_rect_fade: ColorRect = null
 var _canvas_layer_fade: CanvasLayer = null
 var _posicionamiento_falta_completado: bool = false
+var _reiniciando_jugada_ofensiva: bool = false
 
 
 func _ready() -> void:
@@ -102,6 +103,12 @@ func _ready() -> void:
 		GameManager.fin_primer_tiempo.connect(_on_fin_primer_tiempo)
 	if modo_entrenamiento:
 		estado = EstadoPartido.ENTRENAMIENTO
+		return
+	if es_entrenamiento_ofensivo_activo():
+		call_deferred("iniciar_entrenamiento_ofensivo")
+		return
+	if es_partido_practica_activo():
+		call_deferred("iniciar_partido_practica")
 		return
 	call_deferred("iniciar_entrada_equipos")
 
@@ -209,9 +216,19 @@ func _cambiar_estado(nuevo_estado: EstadoPartido) -> void:
 
 ## Retorna true si el equipo local (usuario) está en modo ataque/posesión para el HUD táctil
 func es_ataque_local() -> bool:
-	if modo_entrenamiento:
+	if modo_entrenamiento or es_entrenamiento_ofensivo_activo():
 		return true
 	return _en_ataque_local_actual
+
+
+## Retorna true si está activo el Entrenamiento Ofensivo en cancha (5 vs Arquero)
+func es_entrenamiento_ofensivo_activo() -> bool:
+	return GameManager != null and GameManager.modo_juego_actual == GameManager.ModoJuego.ENTRENAMIENTO_OFENSIVO
+
+
+## Retorna true si está activo el Partido de Práctica 5v5 sin reloj ni faltas
+func es_partido_practica_activo() -> bool:
+	return GameManager != null and GameManager.modo_juego_actual == GameManager.ModoJuego.PARTIDO_PRACTICA
 
 
 ## Retorna true si hay un tiro libre o doble penalti en curso
@@ -247,7 +264,7 @@ func _actualizar_estado_posesion_hud(forzar_emision: bool = false) -> void:
 	var nuevo_ataque_local: bool = _en_ataque_local_actual
 	var nuevo_poseedor: int = _equipo_poseedor_actual
 	
-	if modo_entrenamiento:
+	if modo_entrenamiento or es_entrenamiento_ofensivo_activo():
 		nuevo_ataque_local = true
 		nuevo_poseedor = 0
 	elif estado != EstadoPartido.EN_JUEGO and _esperando_toque:
@@ -315,6 +332,12 @@ func _physics_process(delta: float) -> void:
 	if estado == EstadoPartido.ENTRENAMIENTO:
 		# Wrapper de entrenamiento: sin sanciones, 4 s ni distancias reglamentarias
 		return
+	if es_entrenamiento_ofensivo_activo() and estado == EstadoPartido.EN_JUEGO and not _reiniciando_jugada_ofensiva:
+		if _balon != null and is_instance_valid(_balon) and _balon.esta_siendo_conducido() and _balon.portador_actual is Jugador3D:
+			var port_of: Jugador3D = _balon.portador_actual as Jugador3D
+			if port_of != null and int(port_of.equipo) == 1:
+				reiniciar_jugada_entrenamiento_ofensivo("¡ATAJADA DEL ARQUERO! NUEVA JUGADA")
+				return
 	_actualizar_sanciones_2min(delta)
 
 	# Grabar en Ring Buffer de repetición ligera durante juego en vivo
@@ -441,6 +464,140 @@ func iniciar_entrada_equipos() -> void:
 			j.finalizar_entrada_cancha()
 	
 	_emitir_anuncio_hud("¡PITAZO INICIAL!")
+	iniciar_saque_centro(0)
+
+
+## Configura Entrenamiento Ofensivo en la cancha principal: 5 jugadores locales vs Arquero visitante
+func iniciar_entrenamiento_ofensivo() -> void:
+	_reiniciar_sanciones_2min()
+	if _balon == null:
+		_conectar_balon()
+	_verificar_uniformes_equipos()
+	
+	var visitantes: Array[Node] = get_tree().get_nodes_in_group("equipo_visitante")
+	for n: Node in visitantes:
+		var j_vis: Jugador3D = n as Jugador3D
+		if j_vis != null and is_instance_valid(j_vis) and j_vis.posicion_tactica != "PORTERO":
+			j_vis.expulsar_jugador()
+	
+	reposicionar_jugada_entrenamiento_ofensivo(true)
+
+
+## Coloca al bloque ofensivo 1-2-1 y al arquero rival listos para ensayar pases y remates
+func reposicionar_jugada_entrenamiento_ofensivo(mostrar_bienvenida: bool = false) -> void:
+	if _balon == null:
+		_conectar_balon()
+	
+	_reiniciando_jugada_ofensiva = false
+	_sancionando_4s = false
+	_esperando_toque = false
+	_sacador_actual = null
+	es_tiro_indirecto = false
+	toques_en_jugada = 0
+	
+	var pivot_local: Jugador3D = null
+	var fallback_local: Jugador3D = null
+	var todos: Array[Node] = get_tree().get_nodes_in_group("jugadores_futsal")
+	for n: Node in todos:
+		var j: Jugador3D = n as Jugador3D
+		if j == null or not is_instance_valid(j) or j.esta_expulsado:
+			continue
+		j.detener_carrera_espacio()
+		j.establecer_pose_barrera(false)
+		j.fijar_en_saque(false)
+		j.soltar_posesion()
+		j.set_congelado(false)
+		j.velocity = Vector3.ZERO
+		j._esperando_recepcion_pase = false
+		j._t_desmarque_ofensivo = 0.0
+		j.es_opcion_de_pase = (j.equipo == Jugador3D.Equipo.LOCAL and j.posicion_tactica != "PORTERO")
+		
+		if j.equipo == Jugador3D.Equipo.VISITANTE:
+			j.global_position = Vector3(18.5, 0.0, 0.0)
+			j.rotation = Vector3(0.0, atan2(1.0, 0.0), 0.0)
+			j.pose_arquero_actual = Jugador3D.PoseArquero.GUARDIA_BAJA
+			j._t_anim_atajada = 0.0
+			j._t_bloqueo_recuperacion_suelo = 0.0
+			j._tiempo_dive_activo = 0.0
+			j._en_achique_cruz_k = false
+		else:
+			match j.posicion_tactica:
+				"PORTERO":
+					j.global_position = Vector3(-18.5, 0.0, 0.0)
+				"CIERRE":
+					j.global_position = Vector3(-5.2, 0.0, 0.0)
+					if fallback_local == null:
+						fallback_local = j
+				"ALA_IZQ":
+					j.global_position = Vector3(4.2, 0.0, -5.8)
+					if fallback_local == null:
+						fallback_local = j
+				"ALA_DER":
+					j.global_position = Vector3(4.2, 0.0, 5.8)
+					if fallback_local == null:
+						fallback_local = j
+				"PIVOT":
+					j.global_position = Vector3(-0.6, 0.0, 0.0)
+					pivot_local = j
+			j.rotation = Vector3(0.0, atan2(-1.0, 0.0), 0.0)
+	
+	if pivot_local == null:
+		pivot_local = fallback_local
+	
+	if _balon != null and is_instance_valid(_balon):
+		_balon.colocar_en_reanudacion(Vector3(0.05, 0.25, 0.0))
+		_balon.esta_fuera_de_juego = false
+		_balon._gol_ya_notificado = false
+		_balon.sacador_autorizado = null
+		_balon.receptor_destino = null
+	
+	if pivot_local != null and _balon != null and is_instance_valid(_balon):
+		pivot_local.tomar_posesion(_balon)
+		pivot_local._tiempo_inmunidad_robo = 1.5
+		_asignar_control_exclusivo(pivot_local)
+	
+	var cam_of: CamaraTransmision = _obtener_camara_transmision()
+	if cam_of != null and is_instance_valid(cam_of):
+		cam_of.regresar_a_broadcast(0.35)
+		cam_of.make_current()
+		cam_of.aplicar_lod_bias_personajes(1.0)
+	
+	_cambiar_estado(EstadoPartido.EN_JUEGO)
+	if mostrar_bienvenida:
+		_emitir_anuncio_hud("ENTRENAMIENTO OFENSIVO — 5 vs ARQUERO")
+
+
+## Reinicia de forma automática la secuencia ofensiva tras gol, atajada o balón fuera
+func reiniciar_jugada_entrenamiento_ofensivo(anuncio: String = "") -> void:
+	if _reiniciando_jugada_ofensiva or not es_entrenamiento_ofensivo_activo():
+		return
+	_reiniciando_jugada_ofensiva = true
+	if _balon != null and is_instance_valid(_balon):
+		_balon.soltar_posesion()
+		_balon.esta_fuera_de_juego = true
+		_balon.detener()
+	if anuncio != "":
+		_emitir_anuncio_hud(anuncio)
+	await get_tree().create_timer(0.95).timeout
+	if not is_inside_tree() or not es_entrenamiento_ofensivo_activo():
+		_reiniciando_jugada_ofensiva = false
+		return
+	reposicionar_jugada_entrenamiento_ofensivo(false)
+
+
+## Inicia inmediatamente un Partido de Práctica 5 vs 5 sin tiempo límite ni acumulación de faltas
+func iniciar_partido_practica() -> void:
+	_reiniciar_sanciones_2min()
+	if _balon == null:
+		_conectar_balon()
+	_verificar_uniformes_equipos()
+	var todos: Array[Node] = get_tree().get_nodes_in_group("jugadores_futsal")
+	for n: Node in todos:
+		var j: Jugador3D = n as Jugador3D
+		if j != null and is_instance_valid(j):
+			j._en_entrada = false
+			j.set_congelado(false)
+	_emitir_anuncio_hud("PARTIDO DE PRÁCTICA — 5 vs 5 LIBRE")
 	iniciar_saque_centro(0)
 
 
@@ -744,6 +901,8 @@ func evaluar_severidad_falta(infractor: Jugador3D, poseedor: Jugador3D, pos_falt
 
 func registrar_falta(equipo_infractor: int, pos_falta: Vector3, infractor: Jugador3D = null, poseedor: Jugador3D = null, es_barrida: bool = false) -> void:
 	if estado != EstadoPartido.EN_JUEGO:
+		return
+	if es_entrenamiento_ofensivo_activo() or es_partido_practica_activo():
 		return
 	
 	# 1. Verificación y validación estricta del infractor (offender) vs víctima (victim/ball carrier):
@@ -1714,6 +1873,9 @@ func _on_fin_primer_tiempo() -> void:
 
 ## Gestiona la salida del balón por la línea de fondo fuera de los límites de portería
 func _procesar_balon_fuera_linea_fondo(pos_salida: Vector3) -> void:
+	if es_entrenamiento_ofensivo_activo():
+		reiniciar_jugada_entrenamiento_ofensivo("¡BALÓN FUERA! NUEVA JUGADA OFENSIVA")
+		return
 	var cancha: Node = get_parent()
 	if cancha and cancha.has_method("_procesar_saque_fondo"):
 		cancha._procesar_saque_fondo(pos_salida)
@@ -1785,7 +1947,12 @@ func iniciar_gol(equipo_que_anoto: int) -> void:
 			j.set_congelado(true)
 			j.velocity = Vector3.ZERO
 	
-	await get_tree().create_timer(t_celebracion_gol).timeout
+	var t_espera_gol: float = 1.15 if es_entrenamiento_ofensivo_activo() else t_celebracion_gol
+	await get_tree().create_timer(t_espera_gol).timeout
+	
+	if es_entrenamiento_ofensivo_activo():
+		reposicionar_jugada_entrenamiento_ofensivo(false)
+		return
 	
 	# 2. Reanudar con saque de centro reglamentario para el equipo que recibió el gol
 	var equipo_receptor_gol: int = 1 if equipo_que_anoto == 0 else 0

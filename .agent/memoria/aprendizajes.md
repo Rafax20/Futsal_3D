@@ -93,3 +93,17 @@ Este archivo almacena las lecciones técnicas críticas aprendidas durante el de
   1. En `CamaraTransmision.gd`, exponer `ajustar_altura_tiro_libre()` y `obtener_factor_altura_tl()` sobre `_factor_altura_apuntado_tl` (ajustando altura/pitch de cámara OTS y partiendo desde esa altura base en `_procesar_seguimiento_tiro_libre()`).
   2. En zona izquierda (`< 45%`), alimentar `delta_y` negativo hacia arriba para ajustar `_factor_altura_base_tl` y escalar la altura de la columna vertical cian (`0.78 m` a `3.05 m`) antes del disparo.
   3. En zona derecha (`>= 45%`), anclar la tangente inicial de salida (`_dir_salida_swipe`) y calcular potencia y comba desde `_swipe_pos_actual - p0` con transición hacia ajuste posicional en retención (`Swipe & Hold`), permitiendo corregir altura, dirección y efecto en tiempo real antes de soltar y unificando el cálculo en `_evaluar_balistica_swipe_tl()` tanto para la cinta cian 3D proyectada como para el disparo real. Si regresa a `< 32 px` tras mantener `>= 0.38 s`, cancelar limpiamente sin lanzar pase accidental.
+
+---
+
+## [2026-11-28] Bloque 2: Líneas de pase/hueco proyectadas, buffer de primer toque, anillos de sprint y modos de entrenamiento de cancha
+- **Archivos afectados:** `scripts/Jugador3D.gd`, `scripts/ui/TouchControls.gd`, `scripts/core/GameManager.gd`, `scripts/core/GestorPartido.gd`, `scripts/Cancha3D.gd`, `scripts/ui/HUDPartido.gd`, `scripts/ui/MenuEntrenamiento.gd`, `scenes/ui/MenuEntrenamiento.tscn`
+- **Causa raíz / Contexto:**
+  1. Al soltar un pase hacia un compañero `> 2.5 m`, el control pasaba de inmediato al receptor mientras `tiene_posesion == false`, de modo que pre-cargar `Pase`, `Hueco` o `Tiro` antes de recibir disparaba `cambiar_a_mas_cercano_al_balon()`, `ordenar_presion_equipo()` o `ejecutar_barrida()`.
+  2. `IndicadorControl` compartía un único recurso `StandardMaterial3D_indicador` en `scenes/Jugador3D.tscn`, impidiendo diferenciar visualmente trote vs sprint vs compañero de apoyo sin multiplicar Draw Calls.
+  3. Las tarjetas **Entrenamiento Ofensivo** y **Partido de Práctica** estaban en estado `"PRÓXIMAMENTE"`, sin flujo en `Cancha3D` para jugar 5 vs Arquero (retirando visitantes de campo y reiniciando jugada tras gol, atajada o balón fuera) ni 5v5 libre sin expiración de reloj.
+- **Regla permanente (Receta):**
+  1. Mantener `esta_recibiendo_pase_propio()` y el buffer de primer toque (`_buffer_accion_primer_toque`, `_t_expiracion_buffer_toque = 1.35`) en `Jugador3D.gd`, consumiéndolo al final de `tomar_posesion(balon)` hacia la dirección activa del joystick, y limpiándolo ante pérdida de control, rival con balón o congelamiento.
+  2. Asignar en `Jugador3D._actualizar_indicador_control_visual()` uno de los tres materiales estáticos compartidos (`_mat_anillo_trote` blanco, `_mat_anillo_sprint` cian neón, `_mat_anillo_opcion` verde menta) sin clonar `_pool_materiales_atlas` en mallas `Ch38_*`.
+  3. Dibujar en `TouchControls._draw()` las líneas proyectadas en parqué (blanca en `PASE`, verde menta `#3CEB9B` en `HUECO`, cono esmeralda en `TIRO`), los cursores huecos `▽` y la barra horizontal compacta (`76×6 px`) bajo los pies del jugador activo consumiendo los métodos puros `calcular_previsualizacion_*()` de `Jugador3D.gd` (0 Draw Calls 3D en GLES3).
+  4. Preservar el modo de entrenamiento (`GameManager.ModoJuego`) al reiniciar (`reiniciar_partido()`) y volver a `MenuEntrenamiento.tscn` en `salir_de_sesion_actual()`, retirando a los 4 jugadores de campo visitantes con `expulsar_jugador()` en `ENTRENAMIENTO_OFENSIVO`.
