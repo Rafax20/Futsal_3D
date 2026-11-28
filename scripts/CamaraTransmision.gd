@@ -75,6 +75,7 @@ var _dir_base_arco_tl: Vector3 = Vector3(1.0, 0.0, 0.0)
 var _distancia_barrera_tl: float = 5.0
 var _offset_lateral_actual_tl: float = 0.0
 var _angulo_paneo_yaw_tl: float = 0.0
+var _factor_altura_apuntado_tl: float = 0.58
 var _balon_pateado_tl: bool = false
 var _tiempo_desde_patada_tl: float = 0.0
 var _progreso_dolly_carrera_tl: float = 0.0
@@ -165,8 +166,10 @@ func activar_camara_tiro_libre(
 	# 2. Si el usuario conmuta entre vistas o inicia la fase de tiro, restablecer la orientación centrada al arco (0.0 rad)
 	# o clampear estrictamente dentro del cono inmutable [-40°, +40°]
 	_angulo_paneo_yaw_tl = clampf(_angulo_paneo_yaw_tl, -LIMITE_YAW_TL_RAD, LIMITE_YAW_TL_RAD)
+	_factor_altura_apuntado_tl = clampf(_factor_altura_apuntado_tl, 0.0, 1.0)
 	if modo_camara == ModoCamara.BROADCAST or modo_camara == ModoCamara.CENITAL_SELECCION or modo_camara == ModoCamara.TRANSICION_BROADCAST:
 		_angulo_paneo_yaw_tl = 0.0
+		_factor_altura_apuntado_tl = 0.58
 
 	# Restablecer FOV, ángulo y altura de cámara en vista de tiro
 	fov = fov_tiro_libre
@@ -206,13 +209,15 @@ func _calcular_transform_tiro_libre() -> Transform3D:
 		- dir_arco * dist_efectiva
 		+ vec_derecha * _offset_lateral_actual_tl
 	)
-	pos_camara.y = altura_tl
+	var offset_cam_y: float = lerpf(-0.24, 0.26, _factor_altura_apuntado_tl)
+	pos_camara.y = altura_tl + offset_cam_y
 
 	# Punto pivote fijo vinculado a (Ball.position + base_forward)
 	# en lugar de alternar o quedar huérfano entre coordenadas viejas y nuevas
 	var dist_pivote: float = 8.5
 	var punto_pivote_target: Vector3 = _pos_origen_tl + dir_arco * dist_pivote + vec_derecha * (_offset_lateral_actual_tl * 0.25)
-	punto_pivote_target.y = altura_punto_mira_tl + peso_dolly * 0.22
+	var offset_mira_y: float = lerpf(-0.10, 0.14, _factor_altura_apuntado_tl)
+	punto_pivote_target.y = altura_punto_mira_tl + offset_mira_y + peso_dolly * 0.22
 
 	var tf_objetivo: Transform3D = Transform3D().looking_at(punto_pivote_target - pos_camara, Vector3.UP)
 	tf_objetivo.origin = pos_camara
@@ -234,6 +239,23 @@ func ajustar_paneo_tiro_libre(delta_yaw_rad: float) -> void:
 ## Retorna el ángulo horizontal de paneo acumulado en radianes
 func obtener_angulo_paneo_tl() -> float:
 	return _angulo_paneo_yaw_tl
+
+
+## Ajusta el ángulo vertical / altura base del tiro libre desde la Zona Izquierda (0.0 = raso/bajo, 1.0 = elevado)
+func ajustar_altura_tiro_libre(delta_altura_norm: float) -> void:
+	if modo_camara != ModoCamara.TIRO_LIBRE and modo_camara != ModoCamara.TRANSICION_TIRO_LIBRE:
+		return
+	if _balon_pateado_tl:
+		return
+	_factor_altura_apuntado_tl = clampf(_factor_altura_apuntado_tl + delta_altura_norm, 0.0, 1.0)
+	_tf_destino_transicion = _calcular_transform_tiro_libre()
+	if modo_camara == ModoCamara.TIRO_LIBRE:
+		global_transform = _tf_destino_transicion
+
+
+## Retorna el factor normalizado de altura/ángulo vertical actual del tiro libre (0.0 a 1.0)
+func obtener_factor_altura_tl() -> float:
+	return _factor_altura_apuntado_tl
 
 
 ## Retorna el vector unitario horizontal hacia donde apunta actualmente la cámara de tiro libre
@@ -386,6 +408,7 @@ func activar_camara_cenital_seleccion(centro_campo_ofensivo: Vector3 = Vector3(1
 	_tiempo_desde_patada_tl = 0.0
 	_progreso_dolly_carrera_tl = 0.0
 	_angulo_paneo_yaw_tl = 0.0
+	_factor_altura_apuntado_tl = 0.58
 	_sincronizar_etiquetas_ots_jugadores(false)
 	fov = fov_cenital
 	var pos_cam: Vector3 = Vector3(centro_campo_ofensivo.x, altura_cenital, centro_campo_ofensivo.z)
@@ -505,7 +528,8 @@ func _procesar_seguimiento_tiro_libre(delta: float) -> void:
 
 	# Elevación suave de grúa (+0.42 m) manteniendo el encuadre trasero centrado sobre la trayectoria
 	var peso_grua: float = clampf(_tiempo_desde_patada_tl / 0.70, 0.0, 1.0)
-	var altura_vuelo: float = lerpf(global_position.y, altura_tl + 0.42 * peso_grua, clampf(delta * 4.5, 0.0, 1.0))
+	var altura_base_vuelo: float = altura_tl + lerpf(-0.24, 0.26, _factor_altura_apuntado_tl)
+	var altura_vuelo: float = lerpf(global_position.y, altura_base_vuelo + 0.42 * peso_grua, clampf(delta * 4.5, 0.0, 1.0))
 	var punto_mira_vuelo: Vector3 = pos_b.lerp(_pos_arco_rival_tl + Vector3(0.0, 0.95, 0.0), 0.58)
 	var dir_mira: Vector3 = punto_mira_vuelo - Vector3(global_position.x, altura_vuelo, global_position.z)
 	if dir_mira.length_squared() > 0.01:
