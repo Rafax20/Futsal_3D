@@ -389,7 +389,7 @@ text = "ENTRENAR CÓRNER"
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
-theme_override_styles/panel = SubResource("StyleBoxFlat_tarjeta_modo")
+theme_override_styles/panel = SubResource("StyleBoxFlat_tarjeta_activa")
 
 [node name="VBox" type="VBoxContainer" parent="MargenPrincipal/VBoxContenido/GridModos/TarjetaPenales"]
 layout_mode = 2
@@ -398,36 +398,37 @@ theme_override_constants/separation = 8
 [node name="Badge" type="PanelContainer" parent="MargenPrincipal/VBoxContenido/GridModos/TarjetaPenales/VBox"]
 layout_mode = 2
 size_flags_horizontal = 0
-theme_override_styles/panel = SubResource("StyleBoxFlat_badge_prox")
+theme_override_styles/panel = SubResource("StyleBoxFlat_badge_disponible")
 
 [node name="LabelBadge" type="Label" parent="MargenPrincipal/VBoxContenido/GridModos/TarjetaPenales/VBox/Badge"]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.85, 0.3, 1)
+theme_override_colors/font_color = Color(0.4, 1, 0.68, 1)
 theme_override_font_sizes/font_size = 10
-text = "PRÓXIMAMENTE"
+text = "★ ACTIVO"
 
 [node name="Titulo" type="Label" parent="MargenPrincipal/VBoxContenido/GridModos/TarjetaPenales/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_font_sizes/font_size = 18
-text = "PENALES"
+text = "PENALES (PATEADOR / GK)"
 
 [node name="Desc" type="Label" parent="MargenPrincipal/VBoxContenido/GridModos/TarjetaPenales/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_colors/font_color = Color(0.62, 0.72, 0.84, 1)
+theme_override_colors/font_color = Color(0.7, 0.82, 0.94, 1)
 theme_override_font_sizes/font_size = 12
-text = "Ejecución desde el punto penal de 6m y Doble Penalti de 10m mano a mano."
+text = "Duelo 1v1 desde 6m y Doble Penalti de 10m como Lanzador o Arquero."
 autowrap_mode = 3
 
 [node name="BotonSeleccionar" type="Button" parent="MargenPrincipal/VBoxContenido/GridModos/TarjetaPenales/VBox"]
 custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 13
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn_secundario")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_secundario")
-text = "SELECCIONAR"
+theme_override_colors/font_color = Color(0.02, 0.15, 0.08, 1)
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_primario")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_primario")
+text = "ENTRENAR PENALES"
 
 [node name="PanelAvisoTemporal" type="PanelContainer" parent="."]
 visible = false

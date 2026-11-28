@@ -1,0 +1,629 @@
+[gd_scene load_steps=34 format=3 uid="uid://d6entrenamientopenales01"]
+
+[ext_resource type="Script" path="res://scripts/CamaraTransmision.gd" id="1_camara_script"]
+[ext_resource type="PackedScene" path="res://scenes/Balon3D.tscn" id="2_balon3d_scene"]
+[ext_resource type="PackedScene" path="res://scenes/Jugador3D.tscn" id="3_jugador3d_scene"]
+[ext_resource type="Script" path="res://scripts/EntrenamientoPenales.gd" id="4_entrenamiento_penales_script"]
+[ext_resource type="PackedScene" path="res://scenes/Porteria3D.tscn" id="5_porteria3d_scene"]
+[ext_resource type="Script" path="res://scripts/core/GestorPartido.gd" id="6_gestor_script"]
+
+[sub_resource type="Environment" id="Environment_cancha"]
+background_mode = 1
+background_color = Color(0.0823529, 0.101961, 0.137255, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.72, 0.76, 0.82, 1)
+ambient_light_energy = 0.65
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_suelo"]
+size = Vector3(56, 0.5, 34)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_piso_azul"]
+albedo_color = Color(0.129412, 0.360784, 0.658824, 1)
+roughness = 0.45
+
+[sub_resource type="BoxMesh" id="BoxMesh_suelo"]
+material = SubResource("StandardMaterial3D_piso_azul")
+size = Vector3(40, 0.5, 20)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_exterior"]
+albedo_color = Color(0.109804, 0.137255, 0.184314, 1)
+roughness = 0.7
+
+[sub_resource type="BoxMesh" id="BoxMesh_exterior"]
+material = SubResource("StandardMaterial3D_exterior")
+size = Vector3(56, 0.48, 34)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_lineas"]
+albedo_color = Color(0.96, 0.96, 0.96, 0.95)
+roughness = 0.3
+
+[sub_resource type="BoxMesh" id="BoxMesh_linea_lateral"]
+material = SubResource("StandardMaterial3D_lineas")
+size = Vector3(40, 0.005, 0.08)
+
+[sub_resource type="BoxMesh" id="BoxMesh_linea_meta"]
+material = SubResource("StandardMaterial3D_lineas")
+size = Vector3(0.08, 0.005, 20)
+
+[sub_resource type="BoxMesh" id="BoxMesh_linea_penal_frontal"]
+material = SubResource("StandardMaterial3D_lineas")
+size = Vector3(0.08, 0.005, 6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_linea_penal_lateral"]
+material = SubResource("StandardMaterial3D_lineas")
+size = Vector3(6, 0.005, 0.08)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_punto"]
+material = SubResource("StandardMaterial3D_lineas")
+top_radius = 0.15
+bottom_radius = 0.15
+height = 0.006
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_doble_penal"]
+material = SubResource("StandardMaterial3D_lineas")
+top_radius = 0.12
+bottom_radius = 0.12
+height = 0.006
+
+[sub_resource type="TorusMesh" id="TorusMesh_circulo_central"]
+material = SubResource("StandardMaterial3D_lineas")
+inner_radius = 2.96
+outer_radius = 3.04
+rings = 48
+ring_segments = 8
+
+[sub_resource type="BoxMesh" id="BoxMesh_marca_5m"]
+material = SubResource("StandardMaterial3D_lineas")
+size = Vector3(0.08, 0.006, 0.45)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_pared_longitudinal"]
+size = Vector3(56, 6, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_pared_transversal"]
+size = Vector3(1, 6, 28)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_vallas"]
+albedo_color = Color(0.09, 0.13, 0.22, 1)
+roughness = 0.3
+
+[sub_resource type="BoxMesh" id="BoxMesh_valla_larga"]
+material = SubResource("StandardMaterial3D_vallas")
+size = Vector3(42, 0.9, 0.12)
+
+[sub_resource type="BoxMesh" id="BoxMesh_valla_media"]
+material = SubResource("StandardMaterial3D_vallas")
+size = Vector3(18, 0.9, 0.12)
+
+[sub_resource type="BoxMesh" id="BoxMesh_valla_corta"]
+material = SubResource("StandardMaterial3D_vallas")
+size = Vector3(0.12, 0.9, 8.5)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_gradas"]
+albedo_color = Color(0.24, 0.27, 0.32, 1)
+roughness = 0.65
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel_instruccion"]
+bg_color = Color(0.06, 0.09, 0.15, 0.88)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.18, 0.90, 0.78, 0.85)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+content_margin_left = 20.0
+content_margin_top = 10.0
+content_margin_right = 20.0
+content_margin_bottom = 10.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_aux"]
+bg_color = Color(0.09, 0.14, 0.24, 0.9)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.18, 0.90, 0.78, 0.85)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 14.0
+content_margin_top = 8.0
+content_margin_right = 14.0
+content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_salir"]
+bg_color = Color(0.14, 0.18, 0.28, 0.9)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.4, 0.55, 0.8, 0.8)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 14.0
+content_margin_top = 6.0
+content_margin_right = 14.0
+content_margin_bottom = 6.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_marcador"]
+bg_color = Color(0.05, 0.08, 0.14, 0.88)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.25, 0.68, 1, 0.65)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 16.0
+content_margin_top = 6.0
+content_margin_right = 16.0
+content_margin_bottom = 6.0
+
+[node name="EntrenamientoPenales" type="Node3D"]
+script = ExtResource("4_entrenamiento_penales_script")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_cancha")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 20, 10)
+light_color = Color(0.98, 0.97, 0.95, 1)
+light_energy = 1.15
+shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.4
+directional_shadow_mode = 0
+directional_shadow_max_distance = 55.0
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.743145, 0.669131, 0, -0.669131, 0.743145, 9.15, 1.68, 0)
+fov = 44.0
+current = true
+script = ExtResource("1_camara_script")
+ruta_balon = NodePath("../Balon3D")
+ruta_jugador_activo = NodePath("../Jugadores/Local_Pivot")
+
+[node name="Suelo" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, 0)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Suelo"]
+shape = SubResource("BoxShape3D_suelo")
+
+[node name="PisoAzul" type="MeshInstance3D" parent="Suelo"]
+mesh = SubResource("BoxMesh_suelo")
+
+[node name="PabellonExterior" type="MeshInstance3D" parent="Suelo"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.01, 0)
+mesh = SubResource("BoxMesh_exterior")
+
+[node name="LineasCancha" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.003, 0)
+
+[node name="BandaNorte" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -10)
+mesh = SubResource("BoxMesh_linea_lateral")
+
+[node name="BandaSur" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 10)
+mesh = SubResource("BoxMesh_linea_lateral")
+
+[node name="MetaIzquierda" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 0, 0)
+mesh = SubResource("BoxMesh_linea_meta")
+
+[node name="MetaDerecha" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, 0)
+mesh = SubResource("BoxMesh_linea_meta")
+
+[node name="LineaCentral" type="MeshInstance3D" parent="LineasCancha"]
+mesh = SubResource("BoxMesh_linea_meta")
+
+[node name="CirculoCentral" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 0.05, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("TorusMesh_circulo_central")
+
+[node name="PuntoCentral" type="MeshInstance3D" parent="LineasCancha"]
+mesh = SubResource("CylinderMesh_punto")
+
+[node name="AreaPenalIzqFrontal" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 0, 0)
+mesh = SubResource("BoxMesh_linea_penal_frontal")
+
+[node name="AreaPenalIzqNorte" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17, 0, -3)
+mesh = SubResource("BoxMesh_linea_penal_lateral")
+
+[node name="AreaPenalIzqSur" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17, 0, 3)
+mesh = SubResource("BoxMesh_linea_penal_lateral")
+
+[node name="PuntoPenalIzq" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 0, 0)
+mesh = SubResource("CylinderMesh_punto")
+
+[node name="SegundoPuntoPenalIzq" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0, 0)
+mesh = SubResource("CylinderMesh_doble_penal")
+
+[node name="MarcaArqueroPenalIzq" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15, 0, 0)
+mesh = SubResource("BoxMesh_marca_5m")
+
+[node name="AreaPenalDerFrontal" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0, 0)
+mesh = SubResource("BoxMesh_linea_penal_frontal")
+
+[node name="AreaPenalDerNorte" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17, 0, -3)
+mesh = SubResource("BoxMesh_linea_penal_lateral")
+
+[node name="AreaPenalDerSur" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17, 0, 3)
+mesh = SubResource("BoxMesh_linea_penal_lateral")
+
+[node name="PuntoPenalDer" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0, 0)
+mesh = SubResource("CylinderMesh_punto")
+
+[node name="SegundoPuntoPenalDer" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0, 0)
+mesh = SubResource("CylinderMesh_doble_penal")
+
+[node name="MarcaArqueroPenalDer" type="MeshInstance3D" parent="LineasCancha"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15, 0, 0)
+mesh = SubResource("BoxMesh_marca_5m")
+
+[node name="PorteriaIzquierda" parent="." instance=ExtResource("5_porteria3d_scene")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -20, 0, 0)
+es_porteria_derecha = false
+
+[node name="PorteriaDerecha" parent="." instance=ExtResource("5_porteria3d_scene")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, 0)
+es_porteria_derecha = true
+
+[node name="ParedesInvisibles" type="StaticBody3D" parent="."]
+
+[node name="ParedNorte" type="CollisionShape3D" parent="ParedesInvisibles"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, -13.5)
+shape = SubResource("BoxShape3D_pared_longitudinal")
+
+[node name="ParedSur" type="CollisionShape3D" parent="ParedesInvisibles"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 13.5)
+shape = SubResource("BoxShape3D_pared_longitudinal")
+
+[node name="ParedOeste" type="CollisionShape3D" parent="ParedesInvisibles"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -24.5, 3, 0)
+shape = SubResource("BoxShape3D_pared_transversal")
+
+[node name="ParedEste" type="CollisionShape3D" parent="ParedesInvisibles"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 24.5, 3, 0)
+shape = SubResource("BoxShape3D_pared_transversal")
+
+[node name="EstadioEntorno" type="Node3D" parent="."]
+
+[node name="VallasPublicitarias" type="Node3D" parent="EstadioEntorno"]
+
+[node name="VallaNorte" type="MeshInstance3D" parent="EstadioEntorno/VallasPublicitarias"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, -11.6)
+mesh = SubResource("BoxMesh_valla_larga")
+
+[node name="VallaSurIzq" type="MeshInstance3D" parent="EstadioEntorno/VallasPublicitarias"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11, 0.45, 11.6)
+mesh = SubResource("BoxMesh_valla_media")
+
+[node name="VallaSurDer" type="MeshInstance3D" parent="EstadioEntorno/VallasPublicitarias"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11, 0.45, 11.6)
+mesh = SubResource("BoxMesh_valla_media")
+
+[node name="VallaFondoIzqNorte" type="MeshInstance3D" parent="EstadioEntorno/VallasPublicitarias"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -21.6, 0.45, -5.75)
+mesh = SubResource("BoxMesh_valla_corta")
+
+[node name="VallaFondoIzqSur" type="MeshInstance3D" parent="EstadioEntorno/VallasPublicitarias"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -21.6, 0.45, 5.75)
+mesh = SubResource("BoxMesh_valla_corta")
+
+[node name="VallaFondoDerNorte" type="MeshInstance3D" parent="EstadioEntorno/VallasPublicitarias"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 21.6, 0.45, -5.75)
+mesh = SubResource("BoxMesh_valla_corta")
+
+[node name="VallaFondoDerSur" type="MeshInstance3D" parent="EstadioEntorno/VallasPublicitarias"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 21.6, 0.45, 5.75)
+mesh = SubResource("BoxMesh_valla_corta")
+
+[node name="Gradas" type="Node3D" parent="EstadioEntorno"]
+
+[node name="GradaNorteNivel1" type="CSGBox3D" parent="EstadioEntorno/Gradas"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, -14.6)
+size = Vector3(46, 0.8, 2.5)
+material = SubResource("StandardMaterial3D_gradas")
+
+[node name="GradaSurNivel1" type="CSGBox3D" parent="EstadioEntorno/Gradas"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 14.2)
+size = Vector3(46, 0.8, 2.5)
+material = SubResource("StandardMaterial3D_gradas")
+
+[node name="GradaOesteNivel1" type="CSGBox3D" parent="EstadioEntorno/Gradas"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -24.2, 0.5, 0)
+size = Vector3(2.5, 1, 26)
+material = SubResource("StandardMaterial3D_gradas")
+
+[node name="GradaEsteNivel1" type="CSGBox3D" parent="EstadioEntorno/Gradas"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 24.2, 0.5, 0)
+size = Vector3(2.5, 1, 26)
+material = SubResource("StandardMaterial3D_gradas")
+
+[node name="Balon3D" parent="." instance=ExtResource("2_balon3d_scene")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0.143, 0)
+
+[node name="Jugadores" type="Node3D" parent="."]
+
+[node name="Local_Pivot" parent="Jugadores" instance=ExtResource("3_jugador3d_scene")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 12.42, 0, -0.74)
+dorsal = 9
+posicion_tactica = "PIVOT"
+nombre_jugador = "Pivot 9"
+es_controlado = false
+potencia_tiro = 90.0
+precision_tiro = 88.0
+control_balon = 88.0
+efecto = 85.0
+balon_parado = 88.0
+
+[node name="Local_AlaDer" parent="Jugadores" instance=ExtResource("3_jugador3d_scene")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, -12.5)
+dorsal = 7
+posicion_tactica = "ALA_DER"
+nombre_jugador = "Ala Der 7"
+es_controlado = false
+potencia_tiro = 86.0
+precision_tiro = 87.0
+control_balon = 87.0
+efecto = 88.0
+balon_parado = 86.0
+
+[node name="Local_AlaIzq" parent="Jugadores" instance=ExtResource("3_jugador3d_scene")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, -12.5)
+dorsal = 10
+posicion_tactica = "ALA_IZQ"
+nombre_jugador = "Diez 10"
+es_controlado = false
+potencia_tiro = 88.0
+precision_tiro = 90.0
+control_balon = 91.0
+efecto = 92.0
+balon_parado = 91.0
+
+[node name="Local_Cierre" parent="Jugadores" instance=ExtResource("3_jugador3d_scene")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0, -12.5)
+dorsal = 4
+posicion_tactica = "CIERRE"
+nombre_jugador = "Cierre 4"
+es_controlado = false
+potencia_tiro = 93.0
+precision_tiro = 84.0
+control_balon = 84.0
+efecto = 82.0
+balon_parado = 87.0
+
+[node name="Local_Portero" parent="Jugadores" instance=ExtResource("3_jugador3d_scene")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -19.72, 0, 0)
+dorsal = 1
+posicion_tactica = "PORTERO"
+nombre_jugador = "GK Local"
+es_controlado = false
+defensa_recuperacion = 88.0
+control_balon = 80.0
+gk_reflejos = 86.0
+gk_alcance_achique = 88.0
+gk_bloqueo_control = 85.0
+
+[node name="Vis_Portero" parent="Jugadores" instance=ExtResource("3_jugador3d_scene")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 19.72, 0, 0)
+equipo = 1
+dorsal = 1
+posicion_tactica = "PORTERO"
+nombre_jugador = "GK Rival"
+es_controlado = false
+defensa_recuperacion = 86.0
+control_balon = 78.0
+gk_reflejos = 85.0
+gk_alcance_achique = 86.0
+gk_bloqueo_control = 82.0
+
+[node name="Vis_Pivot" parent="Jugadores" instance=ExtResource("3_jugador3d_scene")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, -12.5)
+equipo = 1
+dorsal = 9
+posicion_tactica = "PIVOT"
+nombre_jugador = "Pivot Vis"
+es_controlado = false
+potencia_tiro = 88.0
+precision_tiro = 87.0
+control_balon = 86.0
+
+[node name="Vis_AlaIzq" parent="Jugadores" instance=ExtResource("3_jugador3d_scene")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, -12.5)
+equipo = 1
+dorsal = 10
+posicion_tactica = "ALA_IZQ"
+nombre_jugador = "Diez Vis"
+es_controlado = false
+potencia_tiro = 89.0
+precision_tiro = 90.0
+efecto = 90.0
+
+[node name="Vis_AlaDer" parent="Jugadores" instance=ExtResource("3_jugador3d_scene")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0, -12.5)
+equipo = 1
+dorsal = 7
+posicion_tactica = "ALA_DER"
+nombre_jugador = "Siete Vis"
+es_controlado = false
+potencia_tiro = 86.0
+precision_tiro = 85.0
+
+[node name="GestorPartido" type="Node" parent="."]
+script = ExtResource("6_gestor_script")
+modo_entrenamiento = true
+
+[node name="UIEntrenamiento" type="CanvasLayer" parent="."]
+
+[node name="CapaTrazoSwipe" type="Control" parent="UIEntrenamiento"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="PanelEjecucionPenal" type="Control" parent="UIEntrenamiento"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="LabelGuiaSwipe" type="Label" parent="UIEntrenamiento/PanelEjecucionPenal"]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -360.0
+offset_top = -38.0
+offset_right = 360.0
+offset_bottom = -10.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.55, 0.98, 0.92, 0.96)
+theme_override_font_sizes/font_size = 13
+text = "DESLIZA DESDE EL BALÓN HACIA EL ARCO PARA DEFINIR ALTURA, ÁNGULO Y VELOCIDAD"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ContenedorBotonesAux" type="VBoxContainer" parent="UIEntrenamiento/PanelEjecucionPenal"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -224.0
+offset_top = 64.0
+offset_right = -16.0
+offset_bottom = 160.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_constants/separation = 8
+
+[node name="BotonElegirLanzador" type="Button" parent="UIEntrenamiento/PanelEjecucionPenal/ContenedorBotonesAux"]
+custom_minimum_size = Vector2(208, 40)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_aux")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_aux")
+text = "👤 ELEGIR LANZADOR"
+
+[node name="BotonToggleGuia" type="Button" parent="UIEntrenamiento/PanelEjecucionPenal/ContenedorBotonesAux"]
+custom_minimum_size = Vector2(208, 40)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_aux")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_aux")
+text = "🎯 GUÍA CIAN: ON"
+
+[node name="BarraSuperior" type="HBoxContainer" parent="UIEntrenamiento"]
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 18.0
+offset_top = 14.0
+offset_right = -18.0
+offset_bottom = 54.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="BotonSalir" type="Button" parent="UIEntrenamiento/BarraSuperior"]
+custom_minimum_size = Vector2(150, 40)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 13
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_salir")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_salir")
+text = "◀ ENTRENAMIENTO"
+
+[node name="PanelSerie" type="PanelContainer" parent="UIEntrenamiento/BarraSuperior"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_marcador")
+
+[node name="LabelSerie" type="Label" parent="UIEntrenamiento/BarraSuperior/PanelSerie"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.98, 1, 1)
+theme_override_font_sizes/font_size = 13
+text = "PATEADOR (6M)  •  GOLES: 0 / 0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="BotonCambiarRol" type="Button" parent="UIEntrenamiento/BarraSuperior"]
+custom_minimum_size = Vector2(180, 40)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 13
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_aux")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_aux")
+text = "🧤 ROL: PATEADOR"
+
+[node name="BotonDistancia" type="Button" parent="UIEntrenamiento/BarraSuperior"]
+custom_minimum_size = Vector2(210, 40)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 13
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_aux")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_aux")
+text = "📏 PUNTO: PENAL 6M"
+
+[node name="BannerResultado" type="PanelContainer" parent="UIEntrenamiento"]
+visible = false
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -220.0
+offset_top = 68.0
+offset_right = 220.0
+offset_bottom = 114.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel_instruccion")
+
+[node name="LabelResultado" type="Label" parent="UIEntrenamiento/BannerResultado"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.95, 0.4, 1)
+theme_override_font_sizes/font_size = 16
+text = "¡¡GOLAZO DE PENAL!!"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="FadeNegro" type="ColorRect" parent="UIEntrenamiento"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 0)

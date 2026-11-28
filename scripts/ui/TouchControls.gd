@@ -26,7 +26,9 @@ enum ModoHUD {
 	SAQUE_PIE = 2,
 	SAQUE_MANO = 3,
 	TIRO_LIBRE = 4,
-	CORNER = 5
+	CORNER = 5,
+	PENAL_LANZADOR = 6,
+	PENAL_PORTERO = 7
 }
 
 signal pase_solicitado(potencia: float, tipo_pase: int)
@@ -108,6 +110,21 @@ var _contenedor_aux_corner: VBoxContainer = null
 var _btn_corner_vista: Button = null
 var _btn_corner_estrategia: Button = null
 var _btn_corner_corto: Button = null
+
+# Estado específico de Penal (Lanzador y Portero en partido 5v5)
+var _modo_penal_lanzador_activo: bool = false
+var _modo_penal_portero_activo: bool = false
+var _mostrar_guia_penal: bool = true
+var _en_pausa_penal_tl: bool = false
+var _t_pausa_penal_tl: float = 0.0
+var _penal_keeper_dive_disparado: bool = false
+var _penal_pos_arco_objetivo: Vector3 = Vector3(20.0, 0.0, 0.0)
+var _penal_gk_touch_id: int = -1
+var _penal_gk_inicio_swipe: Vector2 = Vector2.ZERO
+var _penal_gk_accion_pendiente: Dictionary = {}
+var _contenedor_aux_penal: VBoxContainer = null
+var _btn_penal_lanzador: Button = null
+var _btn_penal_guia: Button = null
 var _color_halo_swipe: Color = Color(0.18, 0.68, 1.0, 0.38)
 var _color_linea_swipe: Color = Color(0.95, 0.98, 1.0, 0.95)
 var _color_punta_swipe: Color = Color(1.0, 0.88, 0.25, 1.0)
@@ -215,6 +232,7 @@ func _ready() -> void:
 	if contenedor_tiro_libre:
 		contenedor_tiro_libre.visible = false
 	_asegurar_botones_aux_corner()
+	_asegurar_botones_aux_penal()
 	
 	_aplicar_modo_hud(ModoHUD.ATAQUE)
 
@@ -240,6 +258,24 @@ func registrar_linea_accion_ejecutada(tipo: String, origen: Vector3, destino: Ve
 
 
 func _draw() -> void:
+	if _modo_penal_portero_activo:
+		var cam_gk: CamaraTransmision = _obtener_camara_transmision()
+		var jug_gk: Jugador3D = _obtener_portero_local_para_penal()
+		if cam_gk != null and is_instance_valid(cam_gk) and jug_gk != null and is_instance_valid(jug_gk):
+			var pos_cab_gk: Vector3 = jug_gk.global_position + Vector3(0.0, 2.20, 0.0)
+			if not cam_gk.is_position_behind(pos_cab_gk):
+				_dibujar_cursor_triangulo_invertido(cam_gk.unproject_position(pos_cab_gk), Color(0.15, 0.94, 0.92, 0.96), 1.15)
+		return
+
+	if _modo_penal_lanzador_activo:
+		if _mostrar_guia_penal and _puntos_arco_3d_tl.size() >= 2:
+			var cam_pen: CamaraTransmision = _obtener_camara_transmision()
+			if cam_pen != null and is_instance_valid(cam_pen):
+				var u_lat_p: Vector3 = Vector3(cam_pen.global_transform.basis.x.x, 0.0, cam_pen.global_transform.basis.x.z)
+				u_lat_p = u_lat_p.normalized() if u_lat_p.length_squared() > 0.001 else Vector3(0.0, 0.0, 1.0)
+				dibujar_haz_penal_2d(self, cam_pen, _puntos_arco_3d_tl, u_lat_p)
+		return
+
 	if not _modo_tiro_libre_activo or _vista_tactica_corner:
 		_dibujar_guias_juego_abierto()
 		return
@@ -603,11 +639,18 @@ func _process(delta: float) -> void:
 	_procesar_carga_potencia(delta)
 	_procesar_input_teclado()
 	_procesar_input_gamepad(delta)
-	if (not _modo_tiro_libre_activo or _vista_tactica_corner) and visible:
+	if (not _modo_tiro_libre_activo or _vista_tactica_corner or _modo_penal_portero_activo or _modo_penal_lanzador_activo) and visible:
 		queue_redraw()
 
 
 func _physics_process(delta: float) -> void:
+	if _en_pausa_penal_tl:
+		_t_pausa_penal_tl += delta
+		if _t_pausa_penal_tl >= 0.34:
+			_en_pausa_penal_tl = false
+			_en_secuencia_carrera_tl = true
+			_tiempo_carrera_tl = 0.0
+		return
 	if _en_secuencia_carrera_tl:
 		_procesar_secuencia_carrera_tiro_libre(delta)
 		return
@@ -629,6 +672,12 @@ func _conectar_gestor_partido() -> void:
 
 
 func _on_posesion_cambiada(en_ataque_local: bool, _equipo_poseedor: int) -> void:
+	if _gestor_partido != null and _gestor_partido.es_penal_activo():
+		if _gestor_partido.obtener_equipo_sacador() == 0:
+			_aplicar_modo_hud(ModoHUD.PENAL_LANZADOR)
+		else:
+			_aplicar_modo_hud(ModoHUD.PENAL_PORTERO)
+		return
 	if _gestor_partido != null and _gestor_partido.es_tiro_libre_activo():
 		if _gestor_partido.obtener_equipo_sacador() == 0:
 			_aplicar_modo_hud(ModoHUD.TIRO_LIBRE)
@@ -655,6 +704,12 @@ func _sincronizar_estado_contexto_hud() -> void:
 	if _gestor_partido == null:
 		_conectar_gestor_partido()
 	
+	if _gestor_partido != null and _gestor_partido.es_penal_activo():
+		if _gestor_partido.obtener_equipo_sacador() == 0:
+			_aplicar_modo_hud(ModoHUD.PENAL_LANZADOR)
+		else:
+			_aplicar_modo_hud(ModoHUD.PENAL_PORTERO)
+		return
 	if _gestor_partido != null and _gestor_partido.es_tiro_libre_activo():
 		if _gestor_partido.obtener_equipo_sacador() == 0:
 			_aplicar_modo_hud(ModoHUD.TIRO_LIBRE)
@@ -795,6 +850,8 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 			_asignar_estilo_boton(btn_sprint, _style_sprint_ataque)
 		
 		ModoHUD.TIRO_LIBRE:
+			_modo_penal_lanzador_activo = false
+			_modo_penal_portero_activo = false
 			_modo_corner_activo = false
 			_vista_tactica_corner = false
 			_modo_tiro_libre_activo = true
@@ -813,11 +870,14 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 			if label_flecha_tiro_down: label_flecha_tiro_down.visible = false
 			if label_flecha_pase_up: label_flecha_pase_up.visible = false
 			if _contenedor_aux_corner: _contenedor_aux_corner.visible = false
+			if _contenedor_aux_penal: _contenedor_aux_penal.visible = false
 			if contenedor_tiro_libre: contenedor_tiro_libre.visible = true
 			queue_redraw()
 		
 		ModoHUD.CORNER:
 			_asegurar_botones_aux_corner()
+			_modo_penal_lanzador_activo = false
+			_modo_penal_portero_activo = false
 			_modo_corner_activo = true
 			_vista_tactica_corner = false
 			_modo_tiro_libre_activo = true
@@ -835,12 +895,72 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 			if label_flecha_tiro_up: label_flecha_tiro_up.visible = false
 			if label_flecha_tiro_down: label_flecha_tiro_down.visible = false
 			if label_flecha_pase_up: label_flecha_pase_up.visible = false
+			if _contenedor_aux_penal: _contenedor_aux_penal.visible = false
 			if contenedor_tiro_libre: contenedor_tiro_libre.visible = true
 			if _contenedor_aux_corner: _contenedor_aux_corner.visible = true
 			_actualizar_textos_aux_corner()
 			queue_redraw()
+		
+		ModoHUD.PENAL_LANZADOR:
+			_asegurar_botones_aux_penal()
+			_modo_penal_lanzador_activo = true
+			_modo_penal_portero_activo = false
+			_modo_corner_activo = false
+			_vista_tactica_corner = false
+			_modo_tiro_libre_activo = false
+			_en_pausa_penal_tl = false
+			_en_secuencia_carrera_tl = false
+			_capturando_swipe_tiro_libre = false
+			_swipe_puntos.clear()
+			_puntos_arco_3d_tl.clear()
+			_penal_pos_arco_objetivo = Vector3(20.0, 0.0, 0.0)
+			if joystick_base: joystick_base.visible = false
+			if btn_pase: btn_pase.visible = false
+			if btn_hueco: btn_hueco.visible = false
+			if btn_tiro: btn_tiro.visible = false
+			if btn_sprint: btn_sprint.visible = false
+			if barra_potencia: barra_potencia.visible = false
+			if label_gesto_activo: label_gesto_activo.visible = false
+			if label_flecha_tiro_up: label_flecha_tiro_up.visible = false
+			if label_flecha_tiro_down: label_flecha_tiro_down.visible = false
+			if label_flecha_pase_up: label_flecha_pase_up.visible = false
+			if _contenedor_aux_corner: _contenedor_aux_corner.visible = false
+			if contenedor_tiro_libre: contenedor_tiro_libre.visible = false
+			if _contenedor_aux_penal: _contenedor_aux_penal.visible = true
+			_actualizar_textos_aux_penal()
+			queue_redraw()
+		
+		ModoHUD.PENAL_PORTERO:
+			_modo_penal_lanzador_activo = false
+			_modo_penal_portero_activo = true
+			_modo_corner_activo = false
+			_vista_tactica_corner = false
+			_modo_tiro_libre_activo = false
+			_en_pausa_penal_tl = false
+			_en_secuencia_carrera_tl = false
+			_penal_gk_touch_id = -1
+			_penal_gk_accion_pendiente.clear()
+			_puntos_arco_3d_tl.clear()
+			if joystick_base: joystick_base.visible = false
+			if btn_pase: btn_pase.visible = false
+			if btn_hueco: btn_hueco.visible = false
+			if btn_tiro: btn_tiro.visible = false
+			if btn_sprint: btn_sprint.visible = false
+			if barra_potencia: barra_potencia.visible = false
+			if label_gesto_activo: label_gesto_activo.visible = false
+			if label_flecha_tiro_up: label_flecha_tiro_up.visible = false
+			if label_flecha_tiro_down: label_flecha_tiro_down.visible = false
+			if label_flecha_pase_up: label_flecha_pase_up.visible = false
+			if _contenedor_aux_corner: _contenedor_aux_corner.visible = false
+			if _contenedor_aux_penal: _contenedor_aux_penal.visible = false
+			if contenedor_tiro_libre: contenedor_tiro_libre.visible = false
+			queue_redraw()
 	
-	if nuevo_modo != ModoHUD.TIRO_LIBRE and nuevo_modo != ModoHUD.CORNER:
+	if nuevo_modo != ModoHUD.TIRO_LIBRE and nuevo_modo != ModoHUD.CORNER and nuevo_modo != ModoHUD.PENAL_LANZADOR and nuevo_modo != ModoHUD.PENAL_PORTERO:
+		_modo_penal_lanzador_activo = false
+		_modo_penal_portero_activo = false
+		_penal_gk_accion_pendiente.clear()
+		_penal_gk_touch_id = -1
 		_modo_corner_activo = false
 		_vista_tactica_corner = false
 		_modo_tiro_libre_activo = false
@@ -852,6 +972,7 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 		_puntos_arco_3d_tl.clear()
 		queue_redraw()
 		if _contenedor_aux_corner: _contenedor_aux_corner.visible = false
+		if _contenedor_aux_penal: _contenedor_aux_penal.visible = false
 		if contenedor_tiro_libre: contenedor_tiro_libre.visible = false
 		if joystick_base: joystick_base.visible = true
 		if btn_pase: btn_pase.visible = true
@@ -977,6 +1098,133 @@ func _es_posicion_en_ui_corner(pos_pantalla: Vector2) -> bool:
 	return false
 
 
+func _asegurar_botones_aux_penal() -> void:
+	if _contenedor_aux_penal != null and is_instance_valid(_contenedor_aux_penal):
+		return
+	_contenedor_aux_penal = VBoxContainer.new()
+	_contenedor_aux_penal.name = "ContenedorAuxPenal"
+	_contenedor_aux_penal.visible = false
+	_contenedor_aux_penal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_contenedor_aux_penal.anchors_preset = Control.PRESET_TOP_RIGHT
+	_contenedor_aux_penal.anchor_left = 1.0
+	_contenedor_aux_penal.anchor_right = 1.0
+	_contenedor_aux_penal.offset_left = -224.0
+	_contenedor_aux_penal.offset_top = 66.0
+	_contenedor_aux_penal.offset_right = -16.0
+	_contenedor_aux_penal.offset_bottom = 166.0
+	_contenedor_aux_penal.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_contenedor_aux_penal.add_theme_constant_override("separation", 8)
+
+	var estilo_aux_p: StyleBoxFlat = StyleBoxFlat.new()
+	estilo_aux_p.bg_color = Color(0.09, 0.14, 0.24, 0.90)
+	estilo_aux_p.border_width_left = 1
+	estilo_aux_p.border_width_top = 1
+	estilo_aux_p.border_width_right = 1
+	estilo_aux_p.border_width_bottom = 1
+	estilo_aux_p.border_color = Color(0.18, 0.90, 0.78, 0.85)
+	estilo_aux_p.corner_radius_top_left = 10
+	estilo_aux_p.corner_radius_top_right = 10
+	estilo_aux_p.corner_radius_bottom_right = 10
+	estilo_aux_p.corner_radius_bottom_left = 10
+	estilo_aux_p.content_margin_left = 12.0
+	estilo_aux_p.content_margin_top = 6.0
+	estilo_aux_p.content_margin_right = 12.0
+	estilo_aux_p.content_margin_bottom = 6.0
+
+	_btn_penal_lanzador = Button.new()
+	_btn_penal_lanzador.custom_minimum_size = Vector2(204.0, 38.0)
+	_btn_penal_lanzador.focus_mode = Control.FOCUS_NONE
+	_btn_penal_lanzador.add_theme_font_size_override("font_size", 12)
+	_btn_penal_lanzador.add_theme_stylebox_override("normal", estilo_aux_p)
+	_btn_penal_lanzador.add_theme_stylebox_override("hover", estilo_aux_p)
+	_btn_penal_lanzador.add_theme_stylebox_override("pressed", estilo_aux_p)
+	_btn_penal_lanzador.text = "👤 ELEGIR LANZADOR"
+	_btn_penal_lanzador.pressed.connect(_on_penal_lanzador_pressed)
+	_contenedor_aux_penal.add_child(_btn_penal_lanzador)
+
+	_btn_penal_guia = Button.new()
+	_btn_penal_guia.custom_minimum_size = Vector2(204.0, 38.0)
+	_btn_penal_guia.focus_mode = Control.FOCUS_NONE
+	_btn_penal_guia.add_theme_font_size_override("font_size", 12)
+	_btn_penal_guia.add_theme_stylebox_override("normal", estilo_aux_p)
+	_btn_penal_guia.add_theme_stylebox_override("hover", estilo_aux_p)
+	_btn_penal_guia.add_theme_stylebox_override("pressed", estilo_aux_p)
+	_btn_penal_guia.text = "🎯 GUÍA CIAN: ON"
+	_btn_penal_guia.pressed.connect(_on_penal_guia_pressed)
+	_contenedor_aux_penal.add_child(_btn_penal_guia)
+
+	add_child(_contenedor_aux_penal)
+
+
+func _actualizar_textos_aux_penal() -> void:
+	if _btn_penal_lanzador != null:
+		var sac_p: Jugador3D = _gestor_partido.obtener_sacador_actual() if _gestor_partido != null else obtener_jugador_activo()
+		if sac_p != null and is_instance_valid(sac_p):
+			var n_p: String = sac_p.nombre_jugador if sac_p.nombre_jugador != "" else sac_p.posicion_tactica
+			_btn_penal_lanzador.text = "👤 #%d %s" % [sac_p.dorsal, n_p]
+		else:
+			_btn_penal_lanzador.text = "👤 ELEGIR LANZADOR"
+	if _btn_penal_guia != null:
+		_btn_penal_guia.text = "🎯 GUÍA CIAN: ON" if _mostrar_guia_penal else "🎯 GUÍA CIAN: OFF"
+
+
+func _on_penal_lanzador_pressed() -> void:
+	if not _modo_penal_lanzador_activo or _en_secuencia_carrera_tl or _en_pausa_penal_tl or _gestor_partido == null:
+		return
+	if _gestor_partido.esperando_pitazo_arbitro or _gestor_partido._en_cinematica_falta:
+		return
+	if _gestor_partido.has_method("cambiar_lanzador_penal"):
+		_gestor_partido.cambiar_lanzador_penal()
+	_actualizar_textos_aux_penal()
+
+
+func _on_penal_guia_pressed() -> void:
+	if not _modo_penal_lanzador_activo:
+		return
+	_mostrar_guia_penal = not _mostrar_guia_penal
+	_actualizar_textos_aux_penal()
+	queue_redraw()
+
+
+func _es_posicion_en_ui_penal(pos_pantalla: Vector2) -> bool:
+	for b_p: Button in [_btn_penal_lanzador, _btn_penal_guia]:
+		if b_p != null and is_instance_valid(b_p) and b_p.is_visible_in_tree():
+			if b_p.get_global_rect().has_point(pos_pantalla):
+				return true
+	return false
+
+
+func _obtener_portero_local_para_penal() -> Jugador3D:
+	if get_tree() == null:
+		return null
+	for n: Node in get_tree().get_nodes_in_group("equipo_local"):
+		var j: Jugador3D = n as Jugador3D
+		if j != null and is_instance_valid(j) and (j.es_arquero or j.posicion_tactica == "PORTERO"):
+			return j
+	return null
+
+
+func _obtener_portero_rival_para_penal() -> Jugador3D:
+	if get_tree() == null:
+		return null
+	for n: Node in get_tree().get_nodes_in_group("equipo_visitante"):
+		var j: Jugador3D = n as Jugador3D
+		if j != null and is_instance_valid(j) and (j.es_arquero or j.posicion_tactica == "PORTERO"):
+			return j
+	return null
+
+
+func notificar_pie_apoyo_penal_rival() -> void:
+	if not _modo_penal_portero_activo:
+		return
+	var jug_gk: Jugador3D = _obtener_portero_local_para_penal()
+	if jug_gk != null and is_instance_valid(jug_gk) and not _penal_gk_accion_pendiente.is_empty():
+		var dir_z: float = float(_penal_gk_accion_pendiente.get("dir_z_mundo", 0.0))
+		var nivel_h: int = int(_penal_gk_accion_pendiente.get("nivel_altura", 1))
+		jug_gk.ejecutar_estirada_penal(dir_z, nivel_h, 1.0)
+		_penal_gk_accion_pendiente.clear()
+
+
 ## Conmuta de forma adaptativa la UI en tiros libres y córners (Vista táctica vs Vista OTS con swipe)
 func conmutar_vista_tiro_libre(es_tactica: bool) -> void:
 	if not _modo_tiro_libre_activo:
@@ -1090,6 +1338,9 @@ func _notification(what: int) -> void:
 			_hueco_mouse_activo = false
 			_sprint_mouse_activo = false
 			_pase_ignorando_hasta_soltar = false
+			_penal_gk_touch_id = -1
+			_penal_gk_accion_pendiente.clear()
+			_en_pausa_penal_tl = false
 			var jug: Jugador3D = obtener_jugador_activo()
 			if jug and is_instance_valid(jug):
 				jug.direccion_virtual = Vector2.ZERO
@@ -1126,6 +1377,14 @@ func _input(event: InputEvent) -> void:
 		_procesar_evento_boton_gamepad(event as InputEventJoypadButton)
 		return
 	
+	# Si está activo el modo Penal (Lanzador o Portero), gestionar gestos específicos sin joystick/botones
+	if _modo_penal_lanzador_activo:
+		_manejar_input_swipe_penal_lanzador(event)
+		return
+	if _modo_penal_portero_activo:
+		_manejar_input_swipe_penal_portero(event)
+		return
+
 	# Si está activo el modo Tiro Libre o Córner en vista OTS, capturar trazo táctil y botones auxiliares
 	if _modo_tiro_libre_activo and not _vista_tactica_corner:
 		_manejar_input_swipe_tiro_libre(event)
@@ -2780,6 +3039,8 @@ func _iniciar_secuencia_carrera_tiro_libre(
 		return
 	if _contenedor_aux_corner != null:
 		_contenedor_aux_corner.visible = false
+	if _contenedor_aux_penal != null:
+		_contenedor_aux_penal.visible = false
 
 	var sacador: Jugador3D = _gestor_partido.obtener_sacador_actual() if _gestor_partido else obtener_jugador_activo()
 	var pos_b: Vector3 = balon.global_position
@@ -2791,15 +3052,19 @@ func _iniciar_secuencia_carrera_tiro_libre(
 	_intensidad_folha_pendiente_tl = intensidad_folha
 	_t_vuelo_estimado_pendiente_tl = t_vuelo_estimado
 	_tiempo_carrera_tl = 0.0
-	_duracion_carrera_tl = 0.44 if _modo_corner_activo else 0.35
-	_en_secuencia_carrera_tl = true
+	_duracion_carrera_tl = 0.64 if _modo_penal_lanzador_activo else (0.44 if _modo_corner_activo else 0.35)
+	_penal_keeper_dive_disparado = false
+	_en_secuencia_carrera_tl = not _modo_penal_lanzador_activo
+	if _modo_penal_lanzador_activo:
+		_en_pausa_penal_tl = true
+		_t_pausa_penal_tl = 0.0
 
 	if sacador and is_instance_valid(sacador):
 		_pos_inicio_carrera_tl = sacador.global_position
 		var dir_plana: Vector3 = Vector3(dir_tiro.x, 0.0, dir_tiro.z).normalized()
 		var vec_der: Vector3 = Vector3(-dir_plana.z, 0.0, dir_plana.x).normalized()
 		_pos_impacto_carrera_tl = Vector3(pos_b.x, 0.0, pos_b.z) - dir_plana * 0.38 - vec_der * 0.16
-		sacador._en_carrera_tiro_libre = true
+		sacador._en_carrera_tiro_libre = not _modo_penal_lanzador_activo
 		var dir_aprox: Vector3 = (_pos_impacto_carrera_tl - _pos_inicio_carrera_tl).normalized()
 		if dir_aprox.length_squared() > 0.01:
 			sacador.rotation.y = atan2(-dir_aprox.x, -dir_aprox.z)
@@ -2808,16 +3073,40 @@ func _iniciar_secuencia_carrera_tiro_libre(
 func _procesar_secuencia_carrera_tiro_libre(delta: float) -> void:
 	_tiempo_carrera_tl += delta
 	var progreso: float = clampf(_tiempo_carrera_tl / _duracion_carrera_tl, 0.0, 1.0)
-	if _modo_corner_activo:
+	if _modo_corner_activo or _modo_penal_lanzador_activo:
 		var cam_d: CamaraTransmision = _obtener_camara_transmision()
-		if cam_d != null and not _vista_tactica_corner:
+		if cam_d != null and (not _vista_tactica_corner or _modo_penal_lanzador_activo):
 			cam_d.actualizar_dolly_carrera_tl(progreso)
 
 	var sacador: Jugador3D = _gestor_partido.obtener_sacador_actual() if _gestor_partido else obtener_jugador_activo()
 	if sacador and is_instance_valid(sacador):
-		var pos_interp: Vector3 = _pos_inicio_carrera_tl.lerp(_pos_impacto_carrera_tl, progreso)
+		if _modo_penal_lanzador_activo and not sacador._en_carrera_tiro_libre:
+			sacador._en_carrera_tiro_libre = true
+		var curva_lat: Vector3 = Vector3.ZERO
+		if _modo_penal_lanzador_activo:
+			var d_base_c: Vector3 = (_pos_impacto_carrera_tl - _pos_inicio_carrera_tl)
+			d_base_c.y = 0.0
+			if d_base_c.length_squared() > 0.01:
+				var d_n: Vector3 = d_base_c.normalized()
+				var perp_lat: Vector3 = Vector3(-d_n.z, 0.0, d_n.x)
+				curva_lat = -perp_lat * sin(progreso * PI) * 0.24
+		var pos_interp: Vector3 = _pos_inicio_carrera_tl.lerp(_pos_impacto_carrera_tl, progreso) + curva_lat
 		sacador._pos_anclaje_saque = pos_interp
 		sacador.global_position = pos_interp
+		var mira_carrera: Vector3 = _pos_impacto_carrera_tl - pos_interp
+		mira_carrera.y = 0.0
+		if mira_carrera.length_squared() > 0.002 and progreso < 0.80:
+			sacador.rotation.y = lerp_angle(sacador.rotation.y, atan2(-mira_carrera.x, -mira_carrera.z), clampf(delta * 10.0, 0.0, 1.0))
+		if _modo_penal_lanzador_activo and not _penal_keeper_dive_disparado and progreso >= 0.82:
+			_penal_keeper_dive_disparado = true
+			var gk_riv: Jugador3D = _obtener_portero_rival_para_penal()
+			if gk_riv != null and is_instance_valid(gk_riv):
+				var lee_dir: bool = randf() < 0.56
+				var dir_z_gk: float = signf(_dir_tiro_pendiente_tl.z) if (lee_dir and absf(_dir_tiro_pendiente_tl.z) > 0.04) else (-1.0 if randf() < 0.5 else 1.0)
+				if randf() < 0.14:
+					dir_z_gk = 0.0
+				var lvl_h: int = 2 if _dir_tiro_pendiente_tl.y > 0.11 else (1 if randf() < 0.5 else 0)
+				gk_riv.ejecutar_estirada_penal(dir_z_gk, lvl_h, randf_range(0.78, 1.0))
 		if progreso >= 0.72 and sacador._t_anim_patada <= 0.0:
 			sacador._en_carrera_tiro_libre = false
 			sacador._t_anim_patada = 0.28
@@ -2828,6 +3117,7 @@ func _procesar_secuencia_carrera_tiro_libre(delta: float) -> void:
 
 
 func _aplicar_impacto_post_carrera_tl() -> void:
+	var era_penal: bool = _modo_penal_lanzador_activo
 	var era_corner: bool = _modo_corner_activo
 	var p_caida_corner: Vector3 = _punto_caida_pendiente_corner
 	var t_vuelo_corner: float = _t_vuelo_pendiente_corner
@@ -2850,9 +3140,15 @@ func _aplicar_impacto_post_carrera_tl() -> void:
 		sacador.rotation.y = atan2(-_dir_tiro_pendiente_tl.x, -_dir_tiro_pendiente_tl.z)
 		sacador.velocity = Vector3.ZERO
 
+	_puntos_arco_3d_tl.clear()
+	queue_redraw()
+
 	var camara: CamaraTransmision = _obtener_camara_transmision()
 	if camara != null:
-		camara.notificar_impacto_tiro_libre()
+		if era_penal:
+			camara.notificar_impacto_penal()
+		else:
+			camara.notificar_impacto_tiro_libre()
 
 	var cam_activa: Camera3D = camara if camara != null else (get_viewport().get_camera_3d() if get_viewport() else null)
 	if absf(_comba_pendiente_tl) > 0.04 or _es_cucharita_pendiente_tl or _intensidad_folha_pendiente_tl > 0.02:
@@ -2903,4 +3199,316 @@ func _on_btn_pase_corto_pressed() -> void:
 		sacador.accion_pase_presionada(0.50, Jugador3D.TipoPase.RASO)
 
 	_aplicar_modo_hud(ModoHUD.ATAQUE)
+
+
+# ==============================================================================
+# 6. PENALES (PATEADOR, ARQUERO Y BALÍSTICA 3D COMPARTIDA #20E8C8)
+# ==============================================================================
+
+func _manejar_input_swipe_penal_lanzador(event: InputEvent) -> void:
+	if _en_secuencia_carrera_tl or _en_pausa_penal_tl:
+		return
+	if _gestor_partido and (_gestor_partido.esperando_pitazo_arbitro or _gestor_partido._en_cinematica_falta):
+		return
+
+	if event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event
+		if touch.pressed:
+			if _es_posicion_en_ui_penal(touch.position):
+				return
+			_iniciar_swipe_penal_partido(touch.index, touch.position)
+		elif touch.index == _swipe_touch_id:
+			_finalizar_swipe_penal_partido(touch.position)
+	elif event is InputEventScreenDrag:
+		var drag: InputEventScreenDrag = event
+		if drag.index == _swipe_touch_id:
+			_actualizar_swipe_penal_partido(drag.position)
+	elif event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				if _es_posicion_en_ui_penal(mb.position):
+					return
+				_iniciar_swipe_penal_partido(-99, mb.position)
+			elif _swipe_touch_id == -99:
+				_finalizar_swipe_penal_partido(mb.position)
+	elif event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		if _swipe_touch_id == -99 and _capturando_swipe_tiro_libre:
+			_actualizar_swipe_penal_partido(mm.position)
+
+
+func _iniciar_swipe_penal_partido(touch_id: int, pos: Vector2) -> void:
+	_swipe_touch_id = touch_id
+	_capturando_swipe_tiro_libre = true
+	_swipe_puntos.clear()
+	_swipe_puntos.append(pos)
+	_swipe_pos_actual_tl = pos
+	_swipe_tiempo_inicio = Time.get_ticks_msec() / 1000.0
+	_puntos_arco_3d_tl.clear()
+	_comba_swipe_actual = 0.0
+	queue_redraw()
+
+
+func _actualizar_swipe_penal_partido(pos: Vector2) -> void:
+	if not _capturando_swipe_tiro_libre or _swipe_puntos.is_empty():
+		return
+	_swipe_pos_actual_tl = pos
+	if pos.distance_to(_swipe_puntos[-1]) >= 4.0 and _swipe_puntos.size() < 24:
+		_swipe_puntos.append(pos)
+	var p0: Vector2 = _swipe_puntos[0]
+	var delta_v: Vector2 = _swipe_pos_actual_tl - p0
+	if delta_v.length() >= 24.0:
+		var dur_s: float = maxf(0.06, (Time.get_ticks_msec() / 1000.0) - _swipe_tiempo_inicio)
+		var cam_p: Camera3D = _obtener_camara_transmision()
+		var balon_p: Balon3D = obtener_balon()
+		var sac_p: Jugador3D = _gestor_partido.obtener_sacador_actual() if _gestor_partido else obtener_jugador_activo()
+		var pos_bp: Vector3 = balon_p.global_position if (balon_p != null and is_instance_valid(balon_p)) else Vector3(14.0, 0.143, 0.0)
+		var eval_p: Dictionary = evaluar_balistica_swipe_penal(
+			pos_bp,
+			_penal_pos_arco_objetivo,
+			cam_p,
+			get_viewport_rect().size,
+			p0,
+			_swipe_pos_actual_tl,
+			dur_s,
+			0.0,
+			balon_p,
+			sac_p
+		)
+		_puntos_arco_3d_tl = eval_p["puntos_3d"] as PackedVector3Array
+	else:
+		_puntos_arco_3d_tl.clear()
+	queue_redraw()
+
+
+func _finalizar_swipe_penal_partido(pos_final: Vector2) -> void:
+	if not _capturando_swipe_tiro_libre:
+		return
+	_capturando_swipe_tiro_libre = false
+	_swipe_touch_id = -1
+	if _swipe_puntos.is_empty():
+		return
+	if pos_final != Vector2.ZERO:
+		_swipe_pos_actual_tl = pos_final
+	var p0: Vector2 = _swipe_puntos[0]
+	var delta_v: Vector2 = _swipe_pos_actual_tl - p0
+	if delta_v.length() < 30.0:
+		_swipe_puntos.clear()
+		_puntos_arco_3d_tl.clear()
+		queue_redraw()
+		return
+	var dur_s: float = maxf(0.06, (Time.get_ticks_msec() / 1000.0) - _swipe_tiempo_inicio)
+	var cam_p: Camera3D = _obtener_camara_transmision()
+	var balon_p: Balon3D = obtener_balon()
+	var sac_p: Jugador3D = _gestor_partido.obtener_sacador_actual() if _gestor_partido else obtener_jugador_activo()
+	var pos_bp: Vector3 = balon_p.global_position if (balon_p != null and is_instance_valid(balon_p)) else Vector3(14.0, 0.143, 0.0)
+	var eval_p: Dictionary = evaluar_balistica_swipe_penal(
+		pos_bp,
+		_penal_pos_arco_objetivo,
+		cam_p,
+		get_viewport_rect().size,
+		p0,
+		_swipe_pos_actual_tl,
+		dur_s,
+		0.0,
+		balon_p,
+		sac_p
+	)
+	_puntos_arco_3d_tl = eval_p["puntos_3d"] as PackedVector3Array
+	queue_redraw()
+	_iniciar_secuencia_carrera_tiro_libre(
+		eval_p["dir_tiro_3d"] as Vector3,
+		float(eval_p["rapidez_efectiva"]),
+		float(eval_p["comba_ajustada"]),
+		false,
+		0.0,
+		float(eval_p["t_vuelo"])
+	)
+
+
+func _manejar_input_swipe_penal_portero(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event
+		if touch.pressed:
+			if _penal_gk_touch_id == -1:
+				_penal_gk_touch_id = touch.index
+				_penal_gk_inicio_swipe = touch.position
+		elif touch.index == _penal_gk_touch_id:
+			_finalizar_swipe_penal_portero(touch.position)
+			_penal_gk_touch_id = -1
+	elif event is InputEventScreenDrag:
+		var drag: InputEventScreenDrag = event
+		if drag.index == _penal_gk_touch_id and drag.position.distance_to(_penal_gk_inicio_swipe) >= 34.0:
+			_registrar_orden_swipe_penal_portero(drag.position - _penal_gk_inicio_swipe)
+	elif event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				_penal_gk_touch_id = -99
+				_penal_gk_inicio_swipe = mb.position
+			elif _penal_gk_touch_id == -99:
+				_finalizar_swipe_penal_portero(mb.position)
+				_penal_gk_touch_id = -1
+	elif event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		if _penal_gk_touch_id == -99 and mm.position.distance_to(_penal_gk_inicio_swipe) >= 34.0:
+			_registrar_orden_swipe_penal_portero(mm.position - _penal_gk_inicio_swipe)
+
+
+func _registrar_orden_swipe_penal_portero(delta_2d: Vector2) -> void:
+	if delta_2d.length() < 24.0:
+		return
+	var cam_gk: Camera3D = _obtener_camara_transmision()
+	var u_lat: Vector3 = Vector3(0.0, 0.0, -1.0)
+	if cam_gk != null and is_instance_valid(cam_gk):
+		var lat_c: Vector3 = cam_gk.global_transform.basis.x
+		lat_c.y = 0.0
+		if lat_c.length_squared() > 0.001:
+			u_lat = lat_c.normalized()
+	_penal_gk_accion_pendiente = evaluar_swipe_arquero_penal(delta_2d, u_lat)
+
+
+func _finalizar_swipe_penal_portero(pos_fin: Vector2) -> void:
+	var delta_2d: Vector2 = pos_fin - _penal_gk_inicio_swipe
+	_registrar_orden_swipe_penal_portero(delta_2d)
+	if _gestor_partido != null and "_penal_ia_pie_apoyo_notificado" in _gestor_partido and bool(_gestor_partido._penal_ia_pie_apoyo_notificado):
+		notificar_pie_apoyo_penal_rival()
+
+
+## Balística directa 1:1 hacia el arco de futsal (3m x 2m) sin barra de potencia
+static func evaluar_balistica_swipe_penal(
+	pos_balon: Vector3,
+	pos_centro_arco: Vector3,
+	camara: Camera3D,
+	tam_viewport: Vector2,
+	p_inicio_2d: Vector2,
+	p_actual_2d: Vector2,
+	duracion_swipe_s: float,
+	curvatura_norm: float = 0.0,
+	balon_ref: Balon3D = null,
+	ejecutor_ref: Jugador3D = null
+) -> Dictionary:
+	var u_lat_cam: Vector3 = Vector3(0.0, 0.0, 1.0)
+	if camara != null and is_instance_valid(camara):
+		var lat_raw: Vector3 = camara.global_transform.basis.x
+		lat_raw.y = 0.0
+		if lat_raw.length_squared() > 0.001:
+			u_lat_cam = lat_raw.normalized()
+
+	var semiancho_arco_px: float = maxf(68.0, tam_viewport.x * 0.14)
+	var alto_swipe_max_px: float = maxf(105.0, tam_viewport.y * 0.28)
+	if camara != null and is_instance_valid(camara):
+		var pos_tope_arco: Vector3 = pos_centro_arco + Vector3(0.0, 1.92, 0.0)
+		var pos_lat_arco: Vector3 = pos_centro_arco + u_lat_cam * 1.48 + Vector3(0.0, 0.5, 0.0)
+		if not camara.is_position_behind(pos_balon) and not camara.is_position_behind(pos_centro_arco) and not camara.is_position_behind(pos_tope_arco) and not camara.is_position_behind(pos_lat_arco):
+			var p_ball_2d: Vector2 = camara.unproject_position(pos_balon)
+			var p_arco_base_2d: Vector2 = camara.unproject_position(pos_centro_arco)
+			var p_arco_tope_2d: Vector2 = camara.unproject_position(pos_tope_arco)
+			var p_arco_lat_2d: Vector2 = camara.unproject_position(pos_lat_arco)
+			semiancho_arco_px = maxf(68.0, absf(p_arco_lat_2d.x - p_arco_base_2d.x))
+			alto_swipe_max_px = maxf(105.0, p_ball_2d.y - p_arco_tope_2d.y)
+
+	var delta_2d: Vector2 = p_actual_2d - p_inicio_2d
+	var avance_up_px: float = maxf(0.0, -delta_2d.y)
+	var ratio_lat: float = clampf(delta_2d.x / (semiancho_arco_px * 0.92), -1.10, 1.10)
+	var offset_lat_m: float = ratio_lat * 1.44
+	var ratio_alt: float = clampf((avance_up_px - 24.0) / (alto_swipe_max_px * 0.82), 0.0, 1.04)
+	var y_obj: float = clampf(lerpf(0.15, 1.92, ratio_alt), 0.15, 2.02)
+
+	var vel_swipe_px_s: float = delta_2d.length() / maxf(0.06, duracion_swipe_s)
+	var vel_norm: float = clampf((vel_swipe_px_s - 180.0) / 1450.0, 0.0, 1.0)
+	var f_pot: float = ejecutor_ref.factor_stat(ejecutor_ref.potencia_tiro) if (ejecutor_ref != null and "potencia_tiro" in ejecutor_ref and ejecutor_ref.has_method("factor_stat")) else 0.72
+	var f_efecto: float = ejecutor_ref.factor_stat(ejecutor_ref.efecto) if (ejecutor_ref != null and "efecto" in ejecutor_ref and ejecutor_ref.has_method("factor_stat")) else 0.68
+	var rapidez: float = clampf(lerpf(17.2, 26.5, clampf(0.55 * clampf(ratio_alt, 0.0, 1.0) + 0.45 * vel_norm, 0.0, 1.0)) * lerpf(0.92, 1.06, f_pot), 16.5, 27.2)
+
+	var punto_objetivo: Vector3 = pos_centro_arco + u_lat_cam * offset_lat_m + Vector3(0.0, y_obj, 0.0)
+	var dist_horiz: float = Vector2(punto_objetivo.x - pos_balon.x, punto_objetivo.z - pos_balon.z).length()
+	var t_vuelo: float = clampf(dist_horiz / maxf(1.0, rapidez), 0.22, 0.65)
+
+	var comba_ajustada: float = clampf(curvatura_norm * lerpf(0.82, 1.18, f_efecto), -0.85, 0.85)
+	var masa_b: float = balon_ref.mass if (balon_ref != null and balon_ref.mass > 0.05) else 0.43
+	var spin_b: float = balon_ref.factor_spin if balon_ref != null else 3.85
+	var lambda_b: float = balon_ref.lambda_decaimiento_magnus if (balon_ref != null and balon_ref.lambda_decaimiento_magnus > 0.1) else 2.85
+	var a0_lat: float = (spin_b / masa_b) * comba_ajustada
+	var deflexion_lat: float = (a0_lat * ((t_vuelo / lambda_b) - ((1.0 - exp(-lambda_b * t_vuelo)) / (lambda_b * lambda_b)))) if absf(comba_ajustada) > 0.06 else 0.0
+	var punto_salida: Vector3 = punto_objetivo - u_lat_cam * (deflexion_lat * 0.85)
+
+	var vx: float = (punto_salida.x - pos_balon.x) / t_vuelo
+	var vz: float = (punto_salida.z - pos_balon.z) / t_vuelo
+	var g_val: float = 9.8
+	var vy: float = (punto_objetivo.y - pos_balon.y) / t_vuelo + 0.5 * g_val * t_vuelo
+	var vel_vector: Vector3 = Vector3(vx, vy, vz)
+
+	var puntos_3d: PackedVector3Array = PackedVector3Array()
+	var num_muestras: int = 16
+	for i: int in range(num_muestras + 1):
+		var u: float = float(i) / float(num_muestras)
+		var t_m: float = t_vuelo * u
+		var def_m: float = (a0_lat * ((t_m / lambda_b) - ((1.0 - exp(-lambda_b * t_m)) / (lambda_b * lambda_b))) * 0.85) if absf(comba_ajustada) > 0.06 else 0.0
+		var y_m: float = maxf(0.14, pos_balon.y + vy * t_m - 0.5 * g_val * t_m * t_m)
+		var pt_base: Vector3 = Vector3(pos_balon.x + vx * t_m, y_m, pos_balon.z + vz * t_m)
+		puntos_3d.append(pt_base + u_lat_cam * def_m)
+
+	return {
+		"vel_vector": vel_vector,
+		"dir_tiro_3d": vel_vector.normalized(),
+		"rapidez_efectiva": vel_vector.length(),
+		"comba_ajustada": comba_ajustada,
+		"punto_objetivo": punto_objetivo,
+		"y_objetivo": y_obj,
+		"z_objetivo": punto_objetivo.z,
+		"t_vuelo": t_vuelo,
+		"puntos_3d": puntos_3d
+	}
+
+
+## Renderiza el haz cian #20E8C8 sólido con perspectiva 3D desde el balón hasta el punto objetivo del arco
+static func dibujar_haz_penal_2d(canvas: Control, camara: Camera3D, puntos_3d: PackedVector3Array, u_lat_cam: Vector3) -> void:
+	if canvas == null or camara == null or not is_instance_valid(camara) or puntos_3d.size() < 2:
+		return
+	var pts_centro: PackedVector2Array = PackedVector2Array()
+	var pts_izq: PackedVector2Array = PackedVector2Array()
+	var pts_der: PackedVector2Array = PackedVector2Array()
+	var n_pts: int = puntos_3d.size()
+	for i: int in range(n_pts):
+		var pt: Vector3 = puntos_3d[i]
+		var u: float = float(i) / float(n_pts - 1)
+		var ancho_m: float = lerpf(0.062, 0.095, u)
+		var pt_l: Vector3 = pt - u_lat_cam * ancho_m
+		var pt_r: Vector3 = pt + u_lat_cam * ancho_m
+		if camara.is_position_behind(pt) or camara.is_position_behind(pt_l) or camara.is_position_behind(pt_r):
+			continue
+		pts_centro.append(camara.unproject_position(pt))
+		pts_izq.append(camara.unproject_position(pt_l))
+		pts_der.append(camara.unproject_position(pt_r))
+
+	if pts_centro.size() < 2:
+		return
+
+	var col_haz: Color = Color(0.125, 0.91, 0.78, 0.56)
+	var col_espina: Color = Color(0.68, 1.0, 0.96, 0.90)
+	for i: int in range(pts_centro.size() - 1):
+		var trap: PackedVector2Array = PackedVector2Array([
+			pts_izq[i],
+			pts_der[i],
+			pts_der[i + 1],
+			pts_izq[i + 1]
+		])
+		canvas.draw_colored_polygon(trap, col_haz)
+	canvas.draw_polyline(pts_centro, col_espina, 2.6, true)
+
+
+## Mapeo 1:1 WYSIWYG del swipe de pantalla del usuario a dirección Z y altura de estirada del arquero
+static func evaluar_swipe_arquero_penal(delta_2d: Vector2, u_lat_cam: Vector3) -> Dictionary:
+	var dir_z_mundo: float = 0.0
+	if absf(delta_2d.x) >= 26.0:
+		var signo_pantalla: float = signf(delta_2d.x)
+		var vec_mundo: Vector3 = u_lat_cam * signo_pantalla
+		dir_z_mundo = signf(vec_mundo.z) if absf(vec_mundo.z) > 0.05 else signo_pantalla
+	var nivel_altura: int = 2 if delta_2d.y < -32.0 else (0 if delta_2d.y > 26.0 else 1)
+	return {
+		"dir_z_mundo": dir_z_mundo,
+		"nivel_altura": nivel_altura
+	}
 
