@@ -12,7 +12,9 @@ enum ModoCamara {
 	TRANSICION_BROADCAST,
 	CENITAL_SELECCION,
 	CINEMATICA_FALTA,
-	REPETICION_JUGADA
+	REPETICION_JUGADA,
+	TRANSICION_CORNER,
+	CORNER
 }
 
 @export_group("Objetivo de Seguimiento")
@@ -59,6 +61,12 @@ enum ModoCamara {
 @export var fov_tiro_libre: float = 46.0
 @export var fov_broadcast: float = 50.0
 @export var fov_cenital: float = 50.0
+
+@export_group("Córner Cinemático (Izquierda / Derecha)")
+@export var distancia_detras_corner: float = 4.15
+@export var altura_corner: float = 2.08
+@export var altura_punto_mira_corner: float = 0.72
+@export var fov_corner: float = 48.0
 
 # Estado de cámara
 var modo_camara: ModoCamara = ModoCamara.BROADCAST
@@ -124,11 +132,18 @@ func _on_estado_partido_cambiado(nuevo_estado: GestorPartido.EstadoPartido) -> v
 		else:
 			# Si saca la CPU / Visitante, NUNCA activar cámara trasera de tiro libre
 			regresar_a_broadcast(0.5)
+	elif nuevo_estado == GestorPartido.EstadoPartido.SAQUE_ESQUINA:
+		var eq_sacador_c: int = _gestor_partido.obtener_equipo_sacador() if _gestor_partido else -1
+		if eq_sacador_c == 0:
+			activar_camara_corner(_gestor_partido.obtener_pos_saque(), 1.0, false)
+		else:
+			regresar_a_broadcast(0.5)
 	elif nuevo_estado == GestorPartido.EstadoPartido.EN_JUEGO or nuevo_estado == GestorPartido.EstadoPartido.SAQUE_META or nuevo_estado == GestorPartido.EstadoPartido.SAQUE_BANDA or nuevo_estado == GestorPartido.EstadoPartido.SAQUE_CENTRO:
 		regresar_a_broadcast(0.75)
 
 
 const LIMITE_YAW_TL_RAD: float = deg_to_rad(40.0) # Cono de paneo horizontal reglamentario (±40°)
+const LIMITE_YAW_CORNER_RAD: float = deg_to_rad(38.0)
 
 ## Activa la vista de Tiro Libre "Sobre el Hombro" (Over-The-Shoulder):
 ## - Define un vector de referencia inmutable para cada tiro libre:
@@ -224,15 +239,74 @@ func _calcular_transform_tiro_libre() -> Transform3D:
 	return tf_objetivo
 
 
-## Ajusta el ángulo horizontal de paneo de la cámara durante el apuntado del Tiro Libre (Zona Izquierda de la pantalla)
+## Activa la cámara baja simétrica para Tiro de Esquina (ambos lados: Norte/Izq y Sur/Der)
+func activar_camara_corner(pos_balon: Vector3, signo_ataque_x: float = 1.0, inmediato: bool = false) -> void:
+	_pos_origen_tl = pos_balon
+	_pos_arco_rival_tl = Vector3(20.0 * signo_ataque_x, 0.0, 0.0)
+	_distancia_barrera_tl = 5.0
+	_offset_lateral_actual_tl = 0.0
+	_balon_pateado_tl = false
+	_tiempo_desde_patada_tl = 0.0
+	_progreso_dolly_carrera_tl = 0.0
+
+	if _en_cinematica_activa:
+		_en_cinematica_activa = false
+		aplicar_lod_bias_personajes(1.0)
+
+	var punto_ref_area: Vector3 = Vector3(15.6 * signo_ataque_x, 0.0, 0.0)
+	var base_forward: Vector3 = Vector3(punto_ref_area.x - pos_balon.x, 0.0, punto_ref_area.z - pos_balon.z)
+	if base_forward.length_squared() < 0.01:
+		base_forward = Vector3(-signo_ataque_x, 0.0, -signf(pos_balon.z) if absf(pos_balon.z) > 0.1 else 1.0)
+	_dir_base_arco_tl = base_forward.normalized()
+
+	_angulo_paneo_yaw_tl = 0.0
+	_factor_altura_apuntado_tl = 0.62
+	fov = fov_corner
+	_sincronizar_etiquetas_ots_jugadores(true)
+
+	var tf_objetivo: Transform3D = _calcular_transform_corner()
+	if inmediato or modo_camara == ModoCamara.CENITAL_SELECCION:
+		global_transform = tf_objetivo
+		_tf_origen_transicion = tf_objetivo
+		_tf_destino_transicion = tf_objetivo
+		_t_transicion_acumulada = 0.0
+		modo_camara = ModoCamara.CORNER
+	else:
+		_tf_origen_transicion = global_transform
+		_tf_destino_transicion = tf_objetivo
+		_t_transicion_acumulada = 0.0
+		_duracion_transicion_actual = duracion_transicion_tl
+		modo_camara = ModoCamara.TRANSICION_CORNER
+
+
+func _calcular_transform_corner() -> Transform3D:
+	var dir_centro: Vector3 = _dir_base_arco_tl.rotated(Vector3.UP, _angulo_paneo_yaw_tl).normalized()
+	var peso_dolly: float = smoothstep(0.35, 1.0, _progreso_dolly_carrera_tl)
+	var dist_efectiva: float = distancia_detras_corner - peso_dolly * 0.72
+	var pos_camara: Vector3 = _pos_origen_tl - dir_centro * dist_efectiva
+	pos_camara.y = altura_corner + lerpf(-0.26, 0.34, _factor_altura_apuntado_tl)
+
+	var dist_pivote: float = 7.4
+	var punto_pivote: Vector3 = _pos_origen_tl + dir_centro * dist_pivote
+	punto_pivote.y = altura_punto_mira_corner + lerpf(-0.18, 0.22, _factor_altura_apuntado_tl) + peso_dolly * 0.16
+
+	var tf_objetivo: Transform3D = Transform3D().looking_at(punto_pivote - pos_camara, Vector3.UP)
+	tf_objetivo.origin = pos_camara
+	return tf_objetivo
+
+
+## Ajusta el ángulo horizontal de paneo de la cámara durante el apuntado (Tiro Libre o Córner, Zona Izquierda)
 func ajustar_paneo_tiro_libre(delta_yaw_rad: float) -> void:
-	if modo_camara != ModoCamara.TIRO_LIBRE and modo_camara != ModoCamara.TRANSICION_TIRO_LIBRE:
+	var en_tl: bool = (modo_camara == ModoCamara.TIRO_LIBRE or modo_camara == ModoCamara.TRANSICION_TIRO_LIBRE)
+	var en_corner: bool = (modo_camara == ModoCamara.CORNER or modo_camara == ModoCamara.TRANSICION_CORNER)
+	if not en_tl and not en_corner:
 		return
 	if _balon_pateado_tl:
 		return
-	_angulo_paneo_yaw_tl = clampf(_angulo_paneo_yaw_tl + delta_yaw_rad, -LIMITE_YAW_TL_RAD, LIMITE_YAW_TL_RAD)
-	_tf_destino_transicion = _calcular_transform_tiro_libre()
-	if modo_camara == ModoCamara.TIRO_LIBRE:
+	var limite_yaw: float = LIMITE_YAW_CORNER_RAD if en_corner else LIMITE_YAW_TL_RAD
+	_angulo_paneo_yaw_tl = clampf(_angulo_paneo_yaw_tl + delta_yaw_rad, -limite_yaw, limite_yaw)
+	_tf_destino_transicion = _calcular_transform_corner() if en_corner else _calcular_transform_tiro_libre()
+	if modo_camara == ModoCamara.TIRO_LIBRE or modo_camara == ModoCamara.CORNER:
 		global_transform = _tf_destino_transicion
 
 
@@ -241,15 +315,17 @@ func obtener_angulo_paneo_tl() -> float:
 	return _angulo_paneo_yaw_tl
 
 
-## Ajusta el ángulo vertical / altura base del tiro libre desde la Zona Izquierda (0.0 = raso/bajo, 1.0 = elevado)
+## Ajusta el ángulo vertical / altura base del tiro libre o córner desde la Zona Izquierda (0.0 a 1.0)
 func ajustar_altura_tiro_libre(delta_altura_norm: float) -> void:
-	if modo_camara != ModoCamara.TIRO_LIBRE and modo_camara != ModoCamara.TRANSICION_TIRO_LIBRE:
+	var en_tl: bool = (modo_camara == ModoCamara.TIRO_LIBRE or modo_camara == ModoCamara.TRANSICION_TIRO_LIBRE)
+	var en_corner: bool = (modo_camara == ModoCamara.CORNER or modo_camara == ModoCamara.TRANSICION_CORNER)
+	if not en_tl and not en_corner:
 		return
 	if _balon_pateado_tl:
 		return
 	_factor_altura_apuntado_tl = clampf(_factor_altura_apuntado_tl + delta_altura_norm, 0.0, 1.0)
-	_tf_destino_transicion = _calcular_transform_tiro_libre()
-	if modo_camara == ModoCamara.TIRO_LIBRE:
+	_tf_destino_transicion = _calcular_transform_corner() if en_corner else _calcular_transform_tiro_libre()
+	if modo_camara == ModoCamara.TIRO_LIBRE or modo_camara == ModoCamara.CORNER:
 		global_transform = _tf_destino_transicion
 
 
@@ -274,6 +350,9 @@ func actualizar_dolly_carrera_tl(progreso_carrera: float) -> void:
 	_progreso_dolly_carrera_tl = clampf(progreso_carrera, 0.0, 1.0)
 	if modo_camara == ModoCamara.TIRO_LIBRE and not _balon_pateado_tl:
 		_tf_destino_transicion = _calcular_transform_tiro_libre()
+		global_transform = _tf_destino_transicion
+	elif modo_camara == ModoCamara.CORNER and not _balon_pateado_tl:
+		_tf_destino_transicion = _calcular_transform_corner()
 		global_transform = _tf_destino_transicion
 
 
@@ -318,7 +397,7 @@ func regresar_a_broadcast(duracion: float = 0.9) -> void:
 func asegurar_camara_principal() -> void:
 	if not is_current():
 		make_current()
-	if modo_camara == ModoCamara.CINEMATICA_FALTA or modo_camara == ModoCamara.REPETICION_JUGADA or modo_camara == ModoCamara.TIRO_LIBRE:
+	if modo_camara == ModoCamara.CINEMATICA_FALTA or modo_camara == ModoCamara.REPETICION_JUGADA or modo_camara == ModoCamara.TIRO_LIBRE or modo_camara == ModoCamara.CORNER:
 		regresar_a_broadcast(0.5)
 	aplicar_lod_bias_personajes(1.0)
 
@@ -442,6 +521,18 @@ func _physics_process(delta: float) -> void:
 		ModoCamara.TIRO_LIBRE:
 			_procesar_seguimiento_tiro_libre(delta)
 		
+		ModoCamara.TRANSICION_CORNER:
+			_t_transicion_acumulada += delta
+			var peso_c: float = clampf(_t_transicion_acumulada / _duracion_transicion_actual, 0.0, 1.0)
+			var t_suave_c: float = peso_c * peso_c * (3.0 - 2.0 * peso_c)
+			global_transform = _tf_origen_transicion.interpolate_with(_tf_destino_transicion, t_suave_c)
+			if peso_c >= 1.0:
+				global_transform = _tf_destino_transicion
+				modo_camara = ModoCamara.CORNER
+		
+		ModoCamara.CORNER:
+			_procesar_seguimiento_corner(delta)
+		
 		ModoCamara.TRANSICION_BROADCAST:
 			_t_transicion_acumulada += delta
 			var peso_b: float = clampf(_t_transicion_acumulada / _duracion_transicion_actual, 0.0, 1.0)
@@ -536,6 +627,24 @@ func _procesar_seguimiento_tiro_libre(delta: float) -> void:
 		var tf_mira: Transform3D = Transform3D().looking_at(dir_mira, Vector3.UP)
 		tf_mira.origin = Vector3(global_position.x, altura_vuelo, global_position.z)
 		global_transform = global_transform.interpolate_with(tf_mira, clampf(delta * 5.2, 0.0, 1.0))
+
+
+func _procesar_seguimiento_corner(delta: float) -> void:
+	var balon: Node3D = _obtener_nodo_balon()
+	if balon == null or not is_instance_valid(balon):
+		return
+
+	var pos_b: Vector3 = balon.global_position
+	if pos_b.distance_to(_pos_origen_tl) > 0.35:
+		_balon_pateado_tl = true
+
+	if not _balon_pateado_tl:
+		global_transform = global_transform.interpolate_with(_tf_destino_transicion, clampf(delta * 14.0, 0.0, 1.0))
+		return
+
+	_tiempo_desde_patada_tl += delta
+	if _tiempo_desde_patada_tl >= 0.14:
+		regresar_a_broadcast(0.22)
 
 
 func _obtener_nodo_balon() -> Node3D:

@@ -51,6 +51,15 @@ var toques_en_jugada: int = 0
 var _defensores_barrera_tl: Array[Jugador3D] = []
 var _posiciones_barrera_tl: Array[Vector3] = []
 
+enum RutinaCorner {
+	SEGUNDO_PALO = 0,
+	VOLEA_EXTERIOR = 1,
+	BLOQUEO_PRIMER_PALO = 2
+}
+
+var _rutina_corner_actual: int = RutinaCorner.SEGUNDO_PALO
+var _corner_corto_activo: bool = false
+
 var estado: EstadoPartido = EstadoPartido.ENTRADA_EQUIPOS
 var _balon: Balon3D = null
 var _sacador_actual: Jugador3D = null
@@ -234,6 +243,35 @@ func es_partido_practica_activo() -> bool:
 ## Retorna true si hay un tiro libre o doble penalti en curso
 func es_tiro_libre_activo() -> bool:
 	return estado == EstadoPartido.TIRO_LIBRE or estado == EstadoPartido.DOBLE_PENALTI
+
+
+## Retorna true si hay un saque de esquina en curso
+func es_corner_activo() -> bool:
+	return estado == EstadoPartido.SAQUE_ESQUINA
+
+
+func obtener_nombre_rutina_corner() -> String:
+	match _rutina_corner_actual:
+		RutinaCorner.VOLEA_EXTERIOR:
+			return "VOLEA FRONTAL"
+		RutinaCorner.BLOQUEO_PRIMER_PALO:
+			return "BLOQUEO 1° PALO"
+		_:
+			return "2° PALO"
+
+
+func ciclar_rutina_corner() -> String:
+	_rutina_corner_actual = (_rutina_corner_actual + 1) % 3
+	if estado == EstadoPartido.SAQUE_ESQUINA:
+		_configurar_posicionamiento_corner(_equipo_sacador, _pos_saque)
+	return obtener_nombre_rutina_corner()
+
+
+func alternar_corner_corto() -> bool:
+	_corner_corto_activo = not _corner_corto_activo
+	if estado == EstadoPartido.SAQUE_ESQUINA:
+		_configurar_posicionamiento_corner(_equipo_sacador, _pos_saque)
+	return _corner_corto_activo
 
 
 ## Retorna el equipo ejecutor de la reanudación actual (0: Local, 1: Visitante)
@@ -722,13 +760,15 @@ func iniciar_reanudacion(tipo: EstadoPartido, pos: Vector3, equipo_sacador: int,
 	_sancionando_4s = false
 	_equipo_sacador = equipo_sacador
 	_pos_saque = pos
+	if tipo == EstadoPartido.SAQUE_ESQUINA:
+		_corner_corto_activo = false
 	# Según Reglas FIFA/IFAB de Futsal: Saque de banda y Saque de meta no pueden ser gol directo (1 toque)
 	es_tiro_indirecto = tiro_indirecto or tipo == EstadoPartido.SAQUE_BANDA or tipo == EstadoPartido.SAQUE_META
 	toques_en_jugada = 0
 	_cambiar_estado(tipo)
 	
-	# En reanudaciones regulares (banda, meta, centro, esquina), garantizar cámara broadcast principal
-	if tipo != EstadoPartido.TIRO_LIBRE and tipo != EstadoPartido.DOBLE_PENALTI:
+	# En reanudaciones regulares (banda, meta, centro, o esquina visitante), garantizar cámara broadcast principal
+	if tipo != EstadoPartido.TIRO_LIBRE and tipo != EstadoPartido.DOBLE_PENALTI and not (tipo == EstadoPartido.SAQUE_ESQUINA and equipo_sacador == 0):
 		var cam_rean: CamaraTransmision = _obtener_camara_transmision()
 		if cam_rean != null and is_instance_valid(cam_rean):
 			cam_rean.regresar_a_broadcast(0.75)
@@ -771,8 +811,15 @@ func iniciar_reanudacion(tipo: EstadoPartido, pos: Vector3, equipo_sacador: int,
 				_balon.global_position = _pos_saque
 			pos_anclaje = Vector3(_pos_saque.x, 0.0, z_linea + (0.28 if z_linea > 0.0 else -0.28))
 		elif tipo == EstadoPartido.SAQUE_ESQUINA:
-			dir_hacia_campo = Vector3(-signf(_pos_saque.x), 0.0, -signf(_pos_saque.z)).normalized()
-			pos_anclaje = _pos_saque - dir_hacia_campo * 0.52
+			var signo_x_c: float = 1.0 if equipo_sacador == 0 else -1.0
+			var dir_area_c: Vector3 = Vector3(signo_x_c * 15.6 - _pos_saque.x, 0.0, -_pos_saque.z)
+			if dir_area_c.length_squared() < 0.01:
+				dir_area_c = Vector3(-signo_x_c, 0.0, -signf(_pos_saque.z))
+			dir_hacia_campo = dir_area_c.normalized()
+			var vec_der_c: Vector3 = Vector3(-dir_hacia_campo.z, 0.0, dir_hacia_campo.x).normalized()
+			pos_anclaje = _pos_saque - dir_hacia_campo * 0.86 - vec_der_c * 0.24
+			pos_anclaje.x = clampf(pos_anclaje.x, -20.25, 20.25)
+			pos_anclaje.z = clampf(pos_anclaje.z, -10.25, 10.25)
 		elif tipo == EstadoPartido.SAQUE_META:
 			dir_hacia_campo = Vector3(1.0 if equipo_sacador == 0 else -1.0, 0.0, 0.0)
 			pos_anclaje = Vector3(_pos_saque.x, 0.0, _pos_saque.z)
@@ -818,6 +865,8 @@ func iniciar_reanudacion(tipo: EstadoPartido, pos: Vector3, equipo_sacador: int,
 	_timer_timeout = t_timeout_saque
 	if tipo == EstadoPartido.TIRO_LIBRE:
 		_configurar_barrera_y_posicionamiento_tiro_libre(equipo_sacador, _pos_saque)
+	elif tipo == EstadoPartido.SAQUE_ESQUINA:
+		_configurar_posicionamiento_corner(equipo_sacador, _pos_saque)
 	else:
 		_aplicar_regla_5m(true)
 	
@@ -1887,16 +1936,16 @@ func _procesar_balon_fuera_linea_fondo(pos_salida: Vector3) -> void:
 				var pos_meta: Vector3 = Vector3(-17.8, 0.25, 0.0)
 				iniciar_reanudacion(EstadoPartido.SAQUE_META, pos_meta, 0)
 			else:
-				var z_corner: float = 9.4 if pos_salida.z > 0.0 else -9.4
-				var pos_corner: Vector3 = Vector3(-19.4, 0.25, z_corner)
+				var z_corner: float = 9.55 if pos_salida.z > 0.0 else -9.55
+				var pos_corner: Vector3 = Vector3(-19.55, 0.143, z_corner)
 				iniciar_reanudacion(EstadoPartido.SAQUE_ESQUINA, pos_corner, 1)
 		else:
 			if ultimo_toque == 0:
 				var pos_meta: Vector3 = Vector3(17.8, 0.25, 0.0)
 				iniciar_reanudacion(EstadoPartido.SAQUE_META, pos_meta, 1)
 			else:
-				var z_corner: float = 9.4 if pos_salida.z > 0.0 else -9.4
-				var pos_corner: Vector3 = Vector3(19.4, 0.25, z_corner)
+				var z_corner: float = 9.55 if pos_salida.z > 0.0 else -9.55
+				var pos_corner: Vector3 = Vector3(19.55, 0.143, z_corner)
 				iniciar_reanudacion(EstadoPartido.SAQUE_ESQUINA, pos_corner, 0)
 
 
@@ -1999,7 +2048,8 @@ func _finalizar_reanudacion() -> void:
 		# Restaurar cámara principal de transmisión y LOD reglamentario
 		var cam_fin: CamaraTransmision = _obtener_camara_transmision()
 		if cam_fin != null and is_instance_valid(cam_fin):
-			cam_fin.regresar_a_broadcast(0.75)
+			var dur_cam_fin: float = 0.24 if estado == EstadoPartido.SAQUE_ESQUINA else 0.75
+			cam_fin.regresar_a_broadcast(dur_cam_fin)
 			cam_fin.make_current()
 			cam_fin.aplicar_lod_bias_personajes(1.0)
 		
@@ -2089,6 +2139,87 @@ func _aplicar_regla_5m(reubicacion_inicial: bool = false) -> void:
 			if posicion_encontrada:
 				rival.global_position = pos_reubicada
 				rival.velocity = Vector3.ZERO
+
+
+func _configurar_posicionamiento_corner(equipo_sacador: int, pos_corner: Vector3) -> void:
+	var signo_x: float = 1.0 if equipo_sacador == 0 else -1.0
+	var signo_z: float = 1.0 if pos_corner.z >= 0.0 else -1.0
+	var pos_c_plana: Vector3 = Vector3(pos_corner.x, 0.0, pos_corner.z)
+	var pos_arco_obj: Vector3 = Vector3(signo_x * 20.0, 0.0, 0.0)
+	var dir_hacia_zona: Vector3 = Vector3(signo_x * 15.6 - pos_c_plana.x, 0.0, -pos_c_plana.z).normalized()
+
+	var slots_ataque: Array[Vector3] = []
+	if _corner_corto_activo:
+		slots_ataque.append(Vector3(signo_x * 16.8, 0.0, signo_z * 7.2))
+	else:
+		slots_ataque.append(Vector3(signo_x * 18.0, 0.0, signo_z * 1.45))
+
+	if _rutina_corner_actual == RutinaCorner.VOLEA_EXTERIOR:
+		slots_ataque.append(Vector3(signo_x * 16.4, 0.0, -signo_z * 1.65))
+		slots_ataque.append(Vector3(signo_x * 12.4, 0.0, signo_z * 1.35))
+	elif _rutina_corner_actual == RutinaCorner.BLOQUEO_PRIMER_PALO:
+		slots_ataque.append(Vector3(signo_x * 17.9, 0.0, signo_z * 0.45))
+		slots_ataque.append(Vector3(signo_x * 13.6, 0.0, -signo_z * 0.90))
+	else:
+		slots_ataque.append(Vector3(signo_x * 17.6, 0.0, -signo_z * 2.65))
+		slots_ataque.append(Vector3(signo_x * 13.6, 0.0, -signo_z * 0.90))
+
+	var grupo_atac: String = "equipo_local" if equipo_sacador == 0 else "equipo_visitante"
+	var idx_at: int = 0
+	for n_a: Node in get_tree().get_nodes_in_group(grupo_atac):
+		var comp: Jugador3D = n_a as Jugador3D
+		if comp == null or not is_instance_valid(comp) or comp == _sacador_actual or comp.posicion_tactica == "PORTERO" or comp.esta_expulsado:
+			continue
+		var dest_at: Vector3 = slots_ataque[mini(idx_at, slots_ataque.size() - 1)]
+		comp.fijar_en_saque(false)
+		comp.global_position = dest_at
+		comp.velocity = Vector3.ZERO
+		var dir_mira_at: Vector3 = (pos_arco_obj - dest_at)
+		dir_mira_at.y = 0.0
+		if dir_mira_at.length_squared() > 0.01:
+			comp.rotation.y = atan2(-dir_mira_at.x, -dir_mira_at.z)
+		comp.es_opcion_de_pase = true
+		comp._actualizar_indicador_control_visual()
+		idx_at += 1
+
+	var pos_corte_5m: Vector3 = pos_c_plana + dir_hacia_zona * 5.15
+	pos_corte_5m.x = clampf(pos_corte_5m.x, -19.2, 19.2)
+	pos_corte_5m.z = clampf(pos_corte_5m.z, -9.4, 9.4)
+	var slots_defensa: Array[Vector3] = [
+		pos_corte_5m,
+		Vector3(signo_x * 18.45, 0.0, signo_z * 1.75),
+		Vector3(signo_x * 15.6, 0.0, 0.0),
+		Vector3(signo_x * 16.8, 0.0, -signo_z * 2.2)
+	]
+	var grupo_def: String = "equipo_visitante" if equipo_sacador == 0 else "equipo_local"
+	var idx_def: int = 0
+	for n_d: Node in get_tree().get_nodes_in_group(grupo_def):
+		var def: Jugador3D = n_d as Jugador3D
+		if def == null or not is_instance_valid(def) or def.esta_expulsado:
+			continue
+		if def.posicion_tactica == "PORTERO":
+			var pos_gk: Vector3 = Vector3(signo_x * 19.35, 0.0, signo_z * 0.55)
+			def.global_position = pos_gk
+			def.velocity = Vector3.ZERO
+			var dir_gk: Vector3 = (pos_c_plana - pos_gk).normalized()
+			def.rotation.y = atan2(-dir_gk.x, -dir_gk.z)
+			continue
+		var dest_def: Vector3 = slots_defensa[mini(idx_def, slots_defensa.size() - 1)]
+		var delta_c: Vector3 = dest_def - pos_c_plana
+		delta_c.y = 0.0
+		if delta_c.length() < 5.05:
+			var u_c: Vector3 = delta_c.normalized() if delta_c.length_squared() > 0.01 else dir_hacia_zona
+			dest_def = pos_c_plana + u_c * 5.15
+			dest_def.x = clampf(dest_def.x, -19.2, 19.2)
+			dest_def.z = clampf(dest_def.z, -9.4, 9.4)
+		def.fijar_en_saque(false)
+		def.global_position = dest_def
+		def.velocity = Vector3.ZERO
+		var dir_mira_def: Vector3 = (pos_c_plana - dest_def)
+		dir_mira_def.y = 0.0
+		if dir_mira_def.length_squared() > 0.01:
+			def.rotation.y = atan2(-dir_mira_def.x, -dir_mira_def.z)
+		idx_def += 1
 
 
 func _obtener_portero(equipo_sac: int) -> Jugador3D:

@@ -57,9 +57,10 @@ func _on_modo_seleccionado(nombre_modo: String) -> void:
 			else:
 				get_tree().change_scene_to_file("res://scenes/Cancha3D.tscn")
 		"Córner":
-			var msg_corner: String = "Próximamente entrenamiento: Córner"
-			print(msg_corner)
-			_mostrar_aviso_temporal(msg_corner)
+			if GameManager:
+				GameManager.cargar_entrenamiento_corner()
+			else:
+				get_tree().change_scene_to_file("res://scenes/EntrenamientoCorner.tscn")
 		"Penales":
 			var msg_penales: String = "Próximamente entrenamiento: Penales"
 			print(msg_penales)
