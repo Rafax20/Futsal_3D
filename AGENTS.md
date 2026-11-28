@@ -1,0 +1,97 @@
+# AGENTS.md — Manual de Operaciones Obligatorio del Agente
+
+Este documento define las directivas operativas obligatorias para cualquier agente de codificación que trabaje en el proyecto **Futsal 3D** (Godot 4.x / GDScript 2.0).
+
+> **REGLA OBLIGATORIA DE MEMORIA CONTINUA (ESTA SESIÓN Y FUTUROS CHATS):**
+> Cada vez que resuelvas un bug complejo o implementes una mecánica nueva, **debes actualizar automáticamente** `.agent/memoria/aprendizajes.md` (y la sección de recetas de este `AGENTS.md` si consolida arquitectura clave) con la **"receta técnica"** correspondiente **antes de dar por cerrada la tarea**.
+
+---
+
+## 1. Protocolo de Lectura Previa (Obligatorio)
+
+Antes de proponer, editar o ejecutar cualquier modificación de código, **lee siempre** en este orden:
+
+1. `AGENTS.md` (este manual de operaciones).
+2. `.agent/context/arquitectura_base.md` (constantes globales, dimensiones de pista, renderizador y física base).
+3. `.agent/memoria/aprendizajes.md` (registro histórico de bugs resueltos, regresiones evitadas y decisiones del usuario).
+4. La skill relevante dentro de `.agent/skills/` (por defecto `.agent/skills/godot4-futsal/SKILL.md` y cualquier otra skill específica aplicable a la tarea).
+5. Si existe una especificación técnica asociada en `.agent/specs/`, síguela de forma literal y quirúrgica.
+
+---
+
+## 2. Reglas Estrictas de Intervención y Consulta
+
+1. **Cero suposiciones ante ambigüedad:**
+   - Si falta un dato de diseño, una coordenada espacial, un umbral físico o una regla de negocio/reglamentaria (FIFA/IFAB Futsal), **pregunta al usuario antes de inventar o asumir valores**.
+
+2. **Edición quirúrgica y alcance acotado:**
+   - **Prohibido** modificar sistemas no solicitados, alterar mecánicas colaterales que ya funcionan o reescribir scripts completos desde cero cuando solo se pidió un ajuste puntual.
+   - Respeta todos los nombres públicos, señales (`signal`), enumeraciones (`enum`), grupos de escena y contratos existentes entre nodos.
+   - Mantén **tipado estático estricto** en GDScript 2.0 en todas las variables locales, propiedades, parámetros y valores de retorno (`var velocidad: float = 8.0`, `func calcular(...) -> Vector3:`).
+
+3. **Validación post-edición:**
+   - Verifica siempre que no queden errores de sintaxis ni advertencias de tipado estático tras aplicar los cambios.
+
+---
+
+## 3. Gestión de Memoria Continua (`.agent/memoria/aprendizajes.md`)
+
+- Cada vez que resuelvas un **bug complejo**, identifiques una interacción sutil entre sistemas o recibas una corrección explícita del usuario (ej. *"aplica esto siempre"*, *"no vuelvas a tocar X"*), **registra automáticamente la lección** al final de `.agent/memoria/aprendizajes.md`.
+- Formato obligatorio de cada entrada:
+  - **Fecha:** `YYYY-MM-DD`
+  - **Archivo(s) afectado(s):** Ruta relativa (ej. `scripts/Balon3D.gd`)
+  - **Causa raíz / Contexto:** Qué fallaba o qué restricción se descubrió.
+  - **Regla permanente:** Qué hacer y qué evitar en futuras intervenciones.
+
+---
+
+## 4. Creación y Evolución de Skills (`.agent/skills/`)
+
+- Cuando se consolide un **flujo repetitivo nuevo** en el proyecto (por ejemplo: animación procedural de esqueleto `Skeleton3D`, controles e interfaz táctil móvil, shaders en GLES3/Compatibility, jugadas a balón parado o IA táctica), crea una nueva subcarpeta en:
+  `.agent/skills/<nombre-skill>/SKILL.md`
+- Cada `SKILL.md` debe incluir:
+  - Frontmatter YAML con `name` y `description`.
+  - Reglas arquitectónicas y restricciones técnicas del subsistema.
+  - Procedimiento exacto paso a paso y convenciones de código para reproducir el flujo sin regresiones.
+- Mantén intactas las skills existentes salvo que el usuario solicite explícitamente actualizarlas.
+
+---
+
+## 5. Estructura del Sistema Agéntico en el Repositorio
+
+```text
+/
+├── AGENTS.md                                      # Manual de operaciones obligatorio
+└── .agent/
+    ├── context/
+    │   └── arquitectura_base.md                   # Constantes de cancha, motor, física y tipado
+    ├── memoria/
+    │   └── aprendizajes.md                        # Lecciones aprendidas y prevención de regresiones
+    ├── skills/
+    │   └── godot4-futsal/
+    │       └── SKILL.md                           # Reglas base de escenas 3D, GLES3 y GDScript 2.0
+    └── specs/
+        └── spec_*.md                              # Especificaciones técnicas quirúrgicas por tarea
+```
+
+---
+
+## 6. Recetas Técnicas Consolidadas (Resumen Rápido)
+
+1. **Gamepad y Nintendo Switch Pro Controller (`scripts/ui/TouchControls.gd`, `scripts/Jugador3D.gd`, `scripts/ui/HUDPartido.gd`):**
+   - Detección automática vía `Input.get_joy_name(dev)` en `_actualizar_tipo_mando_conectado()` (`modo_mando_nintendo = true` para Switch/Nintendo/Pro Controller/Joy-Con, asignando letras físicas: `JOY_BUTTON_B`=Pase, `JOY_BUTTON_A`=Tiro, `JOY_BUTTON_Y`=Corto/Elevado, `JOY_BUTTON_X`=Hueco).
+   - Botones procesados por eventos en `_input()` (`_procesar_evento_boton_gamepad`), sticks/D-Pad/triggers en `_procesar_input_gamepad(delta)` y respaldo directo en `Jugador3D._obtener_input_direccion_usuario()` / `_procesar_input_jugador()`.
+   - Retroalimentación visual en pantalla mediante `_animar_boton_presionado()` (`scale = Vector2(0.88, 0.88)` + `modulate`), no con `set_pressed_no_signal()`.
+2. **Física del Balón sobre Parqué (`scripts/Balon3D.gd`):**
+   - `RigidBody3D` (`masa_balon = 0.43`, `radio_balon = 0.143`, `friccion_suelo = 0.08`, `amortiguacion_lineal = 0.035`, `desaceleracion_rodadura = 0.18`, `velocidad_maxima = 42.0`).
+   - `calcular_impulso_rodado()` devuelve el impulso ya multiplicado por `masa_balon`; en `liberar_pase_raso()` y `liberar_al_hueco()` mantener `linear_damp = 0.08` y `angular_damp = 0.8` después de `liberar()`.
+3. **Poses del Arquero e Inercia (`scripts/Jugador3D.gd`):**
+   - `PoseArquero` incluye `GUARDIA_BAJA`, `ESTIRADA_ALTA`, `LA_CRUZ`, `DESPLIEGUE_L`, `CAIDA_LATERAL` e `INCORPORACION_SUELO` como fase intermedia antes de reincorporarse a `GUARDIA_BAJA`.
+   - Prioridad 1 de `_corriendo_al_espacio` sobre `receptor_destino` en pases al hueco (`ejecutar_pase_hueco()` deja `receptor_destino = null`).
+4. **Faltas, Árbitro y Reloj Acelerado (`scripts/core/GestorPartido.gd`, `scripts/core/GameManager.gd`):**
+   - Postergar `_procesar_expulsion()` hasta `_finalizar_cinematica_y_pasar_a_pre_pitazo()` para no perder al infractor en cámara durante la cinemática arbitral.
+   - Reloj acelerado configurable desde `GameManager.duracion_partido_minutos_reales` (`@export_range(2.0, 12.0, 1.0)`).
+5. **Tiro Libre Cinemático estilo eFootball (`scripts/CamaraTransmision.gd`, `scripts/Balon3D.gd`, `scripts/Jugador3D.gd`, `scripts/EntrenamientoTiroLibre.gd`, `scenes/EntrenamientoTiroLibre.tscn`, `scenes/Jugador3D.tscn`, `shaders/jugador_midpoly.gdshader`):**
+   - Cámara OTS centrada en balón (`offset_lateral_tl = 0.0`, `distancia_detras_tl = 5.55`, `altura_tl = 1.85`, `fov_tiro_libre = 46.0`) con lanzador diagonal (`-1.62 m` atrás, `-1.12 m` lateral), *dolly-in* en carrera (`actualizar_dolly_carrera_tl()`) y retención OTS durante todo el vuelo (`1.18 s`) antes de cortar (`0.26 s`) a `BROADCAST`.
+   - Física *Folha Seca* (`aceleracion_folha_seca = 9.2`) + alineación con `camara.obtener_direccion_apuntado_tl()` y compensación analítica de curva Magnus.
+   - Pausa (`0.22 s`) + carrera diagonal cuadrática (`0.72 s` OTS / `0.62 s` táctica), `inclinacion_golpeo_tl` (`26°`) + *follow-through* desacelerado (`0.45 s`), salto reactivo de barrera (`iniciar_salto_barrera()`), `LabelDorsal` en `+Z`, filtro en `jugador_midpoly.gdshader` (`id_zona_malla == 3 && zona == 3`), `TouchControls` con `MOUSE_FILTER_IGNORE` debajo en orden Z y `ContenedorBotonesAux` arriba a la derecha con guías cian bajo el balón.

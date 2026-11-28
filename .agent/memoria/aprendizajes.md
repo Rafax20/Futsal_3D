@@ -1,0 +1,83 @@
+# Registro de Aprendizajes y Prevención de Regresiones
+
+Este archivo almacena las lecciones técnicas críticas aprendidas durante el desarrollo de **Futsal 3D**. Debe consultarse antes de modificar cualquier script y actualizarse tras resolver bugs complejos o recibir correcciones del usuario.
+
+---
+
+## [2026-11-11] Física de rodadura en parqué y cálculo de impulso sin doble fricción
+- **Archivo afectado:** `scripts/Balon3D.gd`
+- **Causa raíz / Contexto:**
+  El balón perdía velocidad prematuramente a los pocos metros porque se acumulaban tres frenos simultáneos con valores altos: la fricción de contacto del material (`friccion_suelo = 0.45`), la amortiguación exponencial del motor (`amortiguacion_lineal = 0.12`) y la desaceleración por script en `_controlar_rodadura_y_velocidad()` (`desaceleracion_rodadura = 0.85`). Además, `calcular_impulso_rodado()` usaba una aproximación lineal simple que subestimaba la pérdida real en distancias medias/largas.
+- **Regla permanente:**
+  1. Mantener los parámetros de parqué rápido (`friccion_suelo = 0.08`, `amortiguacion_lineal = 0.035`, `desaceleracion_rodadura = 0.18`, `amortiguacion_giro = 0.8`) sin compensar comportamientos subiendo globalmente todos los amortiguadores a la vez.
+  2. `calcular_impulso_rodado()` debe resolver iterativamente la ecuación diferencial $\frac{dv}{dt} = -d\,v - a$ hacia atrás ($v_0 = (v_f + a/d)e^{d\,t} - a/d$) y devolver el módulo del impulso en $\text{N}\cdot\text{s}$ (ya multiplicado por `masa_balon`, nunca volver a multiplicar por la masa en el punto de llamada).
+  3. No alterar el orden de `liberar()` y la asignación posterior de `linear_damp = 0.08` y `angular_damp = 0.8` en `liberar_al_hueco()` y `liberar_pase_raso()`.
+
+---
+
+## [2026-11-11] Prioridad de `_corriendo_al_espacio` sobre `receptor_destino` en el pase al hueco
+- **Archivo afectado:** `scripts/Jugador3D.gd`
+- **Causa raíz / Contexto:**
+  En `ejecutar_pase_hueco()` se asignaba `_balon_referencia.receptor_destino = companero` y solo se llamaba a `asignar_objetivo_carrera_hueco()`, mientras que en `_physics_process()` la condición `es_mi_recepcion` (`b_actual.receptor_destino == self`) se evaluaba antes que `_corriendo_al_espacio`. Como consecuencia, el receptor entraba en `_procesar_recepcion_asistida()` y corría hacia la posición actual del balón en vez de esprintar hacia el punto proyectado `p_destino`.
+- **Regla permanente:**
+  1. Un pase al hueco (`ejecutar_pase_hueco()`) **nunca** debe asignar `receptor_destino = companero` (debe dejar `_balon_referencia.receptor_destino = null`) y debe activar el sprint del receptor llamando a `companero.correr_al_espacio(p_destino, t_trayectoria + 0.70)`.
+  2. En el `match _estado` de `_physics_process()`, la rama `if _corriendo_al_espacio:` **siempre** tiene prioridad 1 sobre `elif es_mi_recepcion:`, impidiendo que la recepción asistida sobrescriba la carrera al espacio.
+  3. No invocar `iniciar_recepcion_pase_entrante()` en pases al hueco, ya que su inicio ejecuta `detener_carrera_espacio()` y cancela la carrera. Mantener `receptor_destino` exclusivamente para los pases al pie (`ejecutar_pase()`).
+
+---
+
+## [2026-11-11] Estabilización de la ventana de bloqueo de la barrera defensiva (1.25 s y distancia XZ)
+- **Archivo afectado:** `scripts/EntrenamientoTiroLibre.gd`
+- **Causa raíz / Contexto:**
+  La constante `VENTANA_BARRERA_VIVA = 0.60` era demasiado corta y liberaba a los defensores de la barrera a la IA antes de que el balón llegara o superara la línea de bloqueo, provocando que tanto defensores como atacantes rompieran filas prematuramente y convergieran en avalancha sobre el balón.
+- **Regla permanente:**
+  1. Mantener `VENTANA_BARRERA_VIVA: float = 1.25` segundos para garantizar que la formación de barrera conserve su postura y hitboxes activas durante el trayecto hacia los `5.0 m`.
+  2. En `_actualizar_ventana_barrera(delta, pos_b)`, evaluar la superación de la barrera únicamente con el desplazamiento horizontal en el plano XZ (`Vector2(pos_b.x - _pos_origen_golpeo.x, pos_b.z - _pos_origen_golpeo.z).length() > maxf(0.0, distancia_barrera) + 1.2`), evitando que la altura `Y` de un tiro elevado infle artificialmente la distancia recorrida.
+
+---
+
+## [2026-11-27] Soporte nativo de Gamepad / Nintendo Switch Pro Controller y animación visual de botones
+- **Archivos afectados:** `scripts/ui/TouchControls.gd`, `scripts/Jugador3D.gd`, `scripts/ui/HUDPartido.gd`
+- **Causa raíz / Contexto:**
+  1. En Godot 4, `JOY_BUTTON_A` (`0`) corresponde al botón físico inferior (Xbox `A`), mientras que en mandos Nintendo Switch el botón inferior está rotulado **B** y el derecho **A** (`JOY_BUTTON_B` = `1`), invirtiendo `A/B` y `X/Y`.
+  2. El polling de botones en `_process()` podía perder pulsaciones rápidas y `Button.set_pressed_no_signal(true)` no produce efecto visual en botones sin `toggle_mode = true`.
+  3. En Windows, Steam en segundo plano puede interceptar el Switch Pro Controller en modo escritorio si no se cierra o configura Steam Input.
+- **Regla permanente (Receta):**
+  1. Detectar automáticamente mandos Nintendo en `_actualizar_tipo_mando_conectado()` (`Input.get_joy_name(dev)` contiene `"switch"`, `"nintendo"`, `"pro controller"` o `"joy-con"`) para activar `modo_mando_nintendo = true` (mapeo por letras físicas: `JOY_BUTTON_B` = Pase, `JOY_BUTTON_A` = Tiro, `JOY_BUTTON_Y` = Corto/Elevado, `JOY_BUTTON_X` = Hueco).
+  2. Procesar los botones por eventos en `_input(event)` vía `_procesar_evento_boton_gamepad(InputEventJoypadButton)` y dejar en `_procesar_input_gamepad(delta)` la lectura continua de sticks (`deadzone = 0.15`), D-Pad, gatillo `RT` (`JOY_AXIS_TRIGGER_RIGHT > 0.25`) y paneo/carga en tiro libre.
+  3. Animar los botones táctiles con `_animar_boton_presionado()` (`pivot_offset = boton.size * 0.5`, `scale = Vector2(0.88, 0.88)`, `modulate = Color(1.35, 1.35, 1.35, 1.0)`) en lugar de `set_pressed_no_signal()`.
+  4. Mantener en `Jugador3D._obtener_input_direccion_usuario()` y `_procesar_input_jugador()` el fallback directo de stick/D-Pad/sprint, y en `HUDPartido._unhandled_input()` el control de pausa (`JOY_BUTTON_START`), cierre (`JOY_BUTTON_B`) y omitir cinemática (`btn_omitir`).
+
+---
+
+## [2026-11-27] Poses multi-fase del arquero (`INCORPORACION_SUELO`) y flujo fail-safe de faltas/expulsión
+- **Archivos afectados:** `scripts/Jugador3D.gd`, `scripts/core/GestorPartido.gd`, `scripts/core/GameManager.gd`
+- **Causa raíz / Contexto:**
+  1. Los arqueros cambiaban bruscamente desde poses caídas en el suelo a `GUARDIA_BAJA` sin transición intermedia.
+  2. Llamar a `_procesar_expulsion()` inmediatamente en `registrar_falta()` ocultaba y movía al infractor fuera de la cancha antes de la cinemática arbitral, rompiendo el seguimiento de cámara y dejando jugadores congelados.
+- **Regla permanente (Receta):**
+  1. Usar `PoseArquero.INCORPORACION_SUELO` como fase intermedia mientras `_t_bloqueo_recuperacion_suelo > 0.0` y `_t_anim_atajada <= 0.20` antes de restaurar `PoseArquero.GUARDIA_BAJA`.
+  2. Postergar `_procesar_expulsion()` hasta `_finalizar_cinematica_y_pasar_a_pre_pitazo()` en `GestorPartido.gd`, manteniendo la cinemática protegida con transición fade y desbloqueo fail-safe hacia `TIRO_LIBRE`.
+  3. Mantener el reloj acelerado de partido en `GameManager.gd` escalado desde `duracion_partido_minutos_reales` (`@export_range(2.0, 12.0, 1.0)`).
+
+---
+
+## [2026-11-27] Bloqueo de botones en Vista Cenital de Entrenamiento (`MOUSE_FILTER_IGNORE` y orden Z de `TouchControls`)
+- **Archivos afectados:** `scripts/EntrenamientoTiroLibre.gd`, `scripts/ui/TouchControls.gd`, `scenes/EntrenamientoTiroLibre.tscn`
+- **Causa raíz / Contexto:** En vista cenital de `EntrenamientoTiroLibre`, activar `TouchControls` (`anchors_preset = 15` a pantalla completa y situado encima de `PanelEjecucionTiroLibre`/`BarraSuperior` en `UIEntrenamiento`) con `mouse_filter = Control.MOUSE_FILTER_PASS` bloqueaba todos los clics GUI hacia controles hermanos (en Godot 4 `MOUSE_FILTER_PASS` solo propaga hacia `get_parent_control()`, que bajo `CanvasLayer` es `null`). Además, `_es_clic_sobre_ui_interactiva()` invocaba `touch_controls.botones_accion`, propiedad que no estaba declarada en `TouchControls.gd`.
+- **Regla permanente:** Mantener siempre la raíz de `TouchControls` en `Control.MOUSE_FILTER_IGNORE` (ya que sus gestos se leen por `_input(event)`), conservar declarada `@onready var botones_accion: Control` con tipado estático estricto en `TouchControls.gd`, y situar `TouchControls` por debajo en orden Z respecto a las barras/paneles de botones auxiliares en cualquier `CanvasLayer`.
+
+---
+
+## [2026-11-27] Calibración de Tiro Libre estilo eFootball (Cámara OTS, Folha Seca, Biomecánica y HUD)
+- **Archivos afectados:** `scripts/CamaraTransmision.gd`, `scripts/Balon3D.gd`, `scripts/Jugador3D.gd`, `scripts/EntrenamientoTiroLibre.gd`, `scenes/Jugador3D.tscn`, `shaders/jugador_midpoly.gdshader`, `scenes/EntrenamientoTiroLibre.tscn`
+- **Causa raíz / Contexto:**
+  1. **Bloque 1 (Cámara OTS y retención en vuelo):** Con `distancia_detras_tl = 3.8` y `offset_lateral_tl = 0.90`, el lanzador recto ocluía el campo y la cámara abandonaba OTS apenas a los `5.0 m` (`_distancia_barrera_tl`), cortando la lectura de la curva y caída del balón.
+  2. **Bloque 2 (Física Folha Seca y paneo):** El disparo ignoraba `camara.obtener_direccion_apuntado_tl()`, no compensaba analíticamente la deflexión lateral Magnus y carecía de aceleración descendente por *topspin* en el segundo tramo de vuelo.
+  3. **Bloque 3 (Carrera, inclinación, follow-through y barrera):** La carrera previa duraba solo `0.35 s` (y `0.0 s` en vista táctica/tap), el lanzador quedaba anclado en estatua tras el impacto, los defensores en `en_pose_barrera` no ejecutaban `_aplicar_pose_esqueleto_actual()` ni saltaban, y no había inclinación lateral biomecánica en el golpeo.
+  4. **Bloque 4 (Detalles visuales y HUD):** `LabelDorsal` tenía rotación `PI` en Y (mostrando `"01"` espejado sobre un `"7"` oscuro de la textura difusa de `Ch38_Shirt`), las etiquetas `LabelNombre` rivales se apilaban sobre el travesaño en OTS, `LabelGuiaSwipe` pisaba `BotonModoRegla` y `ContenedorBotonesAux` estaba abajo al centro.
+- **Regla permanente (Receta consolidada en 4 bloques):**
+  1. **Cámara OTS (`CamaraTransmision.gd`):** Mantener el balón centrado (`offset_lateral_tl = 0.0`, `distancia_detras_tl = 5.55`, `altura_tl = 1.85`, `altura_punto_mira_tl = 0.42`, `fov_tiro_libre = 46.0`, `duracion_transicion_tl = 0.24`), aplicar *dolly-in* sutil vía `actualizar_dolly_carrera_tl()` y retener la vista OTS con elevación de grúa (`+0.42 m`) hasta `1.18 s` (o detención) antes de cortar en `0.26 s` a `BROADCAST`. Soportar corte inmediato cuando `duracion <= 0.01` en `regresar_a_broadcast()`.
+  2. **Física Folha Seca (`Balon3D.gd`, `EntrenamientoTiroLibre.gd`):** Mantener `aceleracion_folha_seca = 9.2` progresiva tras el primer tramo ascendente en `_aplicar_curva_tiro_colocado()`, resetear `_folha_seca_activa` en colisiones/detención/liberación, alinear `_calcular_y_disparar_swipe()` con `camara.obtener_direccion_apuntado_tl()` y compensar analíticamente la deflexión Magnus. Conservar los parámetros opcionales por defecto al final de `liberar_tiro_libre_swipe()` para compatibilidad con `TouchControls.gd`.
+  3. **Biomecánica y Barrera (`Jugador3D.gd`, `EntrenamientoTiroLibre.gd`):** Posicionar al lanzador perfilado en diagonal (`-1.62 m` atrás, `-1.12 m` lateral a `~35°`), ejecutar pausa pre-carrera (`0.22 s` OTS / `0.08 s` táctica) + carrera cuadrática (`0.72 s` OTS / `0.62 s` táctica vía `solicitar_accion_tactica_con_carrera`), aplicar `inclinacion_golpeo_tl` (`26°` en tiros, `16°` en pases) con apertura horizontal de brazos, desacelerar el *follow-through* durante `0.45 s` (`COOLDOWN_GOLPEO_LANZADOR`) sin bloquear en estatua, y activar `_aplicar_pose_esqueleto_actual()` + salto reactivo (`iniciar_salto_barrera()` con `0.42 m` de pico) en los defensores de la barrera.
+  4. **Visuales y HUD (`Jugador3D.tscn`, `jugador_midpoly.gdshader`, `EntrenamientoTiroLibre.tscn`, `EntrenamientoTiroLibre.gd`):** Orientar `LabelDorsal` hacia `+Z` (`double_sided = false`), elevar el piso de luminancia en `jugador_midpoly.gdshader` cuando `id_zona_malla == 3 && zona == 3`, ocultar `LabelNombre` rivales en OTS mediante `configurar_visibilidad_etiqueta_ots()`, ubicar `ContenedorBotonesAux` arriba a la derecha (`VBoxContainer` auto-ocultable al patear) y dibujar la columna cian + barra horizontal bajo el balón + cinta cian en `_on_capa_trazo_swipe_draw()`.

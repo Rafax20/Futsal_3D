@@ -379,6 +379,11 @@ var _lado_atajada: float = 0.0 # -1.0: Izquierda, 1.0: Derecha, 0.0: Frontal
 var _t_anim_saque_mano: float = 0.0
 var en_pose_barrera: bool = false
 var _en_carrera_tiro_libre: bool = false
+var inclinacion_golpeo_tl: float = 0.0
+var _t_salto_barrera: float = -1.0
+var _retraso_salto_barrera: float = 0.08
+var _duracion_salto_barrera: float = 0.48
+var _altura_max_salto_barrera: float = 0.42
 
 # Objetivo predictivo de recepción de pase al hueco y mecánica "Pasa y Corre" (Give-and-Go)
 var _t_carrera_hueco: float = 0.0
@@ -1423,12 +1428,20 @@ func fijar_en_saque(activo: bool, pos_anclaje: Vector3 = Vector3.ZERO) -> void:
 	else:
 		en_pose_barrera = false
 		_en_carrera_tiro_libre = false
+		_t_salto_barrera = -1.0
+		inclinacion_golpeo_tl = 0.0
+		if area_torso_piernas_cabeza != null:
+			area_torso_piernas_cabeza.position.y = 0.0
 
 
 ## Activa o desactiva la postura compacta de defensor en barrera de tiro libre
 ## y conmuta las hitboxes segmentadas de Torso/Piernas/Cabeza vs Brazos/Manos
 func establecer_pose_barrera(activo: bool) -> void:
 	en_pose_barrera = activo
+	if not activo:
+		_t_salto_barrera = -1.0
+		if area_torso_piernas_cabeza != null:
+			area_torso_piernas_cabeza.position.y = 0.0
 	_configurar_hitboxes_barrera()
 
 	if area_torso_piernas_cabeza:
@@ -1448,6 +1461,27 @@ func establecer_pose_barrera(activo: bool) -> void:
 		# dedicadas ("Torso_Legs_Head" vs "Arms_Hands") las que procesen el impacto
 		add_collision_exception_with(balon)
 		balon.add_collision_exception_with(self)
+
+
+## Inicia un salto vertical reactivo de los defensores en la barrera tras el impacto del tiro libre
+func iniciar_salto_barrera(retraso: float = 0.08, altura_max: float = 0.42) -> void:
+	if not en_pose_barrera:
+		return
+	_retraso_salto_barrera = maxf(0.0, retraso)
+	_altura_max_salto_barrera = clampf(altura_max, 0.15, 0.65)
+	_t_salto_barrera = 0.0
+
+
+## Ajusta la visibilidad y escala discreta de la etiqueta de nombre en vista OTS vs Broadcast
+func configurar_visibilidad_etiqueta_ots(en_ots: bool, mostrar_discreta: bool = false) -> void:
+	if label_nombre == null:
+		return
+	if en_ots:
+		label_nombre.visible = mostrar_discreta
+		label_nombre.pixel_size = 0.0021
+	else:
+		label_nombre.visible = true
+		label_nombre.pixel_size = 0.0042
 
 
 func _configurar_excepcion_colision_balon() -> void:
@@ -1709,19 +1743,26 @@ func _physics_process(delta: float) -> void:
 					_t_aturdimiento = t_cooldown_barrida_fallida
 		_:
 			var b_actual: Balon3D = _obtener_balon_juego()
-			var es_mi_recepcion: bool = (b_actual != null and is_instance_valid(b_actual) and b_actual.receptor_destino == self and not tiene_posesion)
-			
-			if es_mi_recepcion:
-				_procesar_recepcion_asistida(delta, b_actual)
-			elif _corriendo_al_espacio:
+			var es_mi_recepcion: bool = (
+				b_actual != null
+				and is_instance_valid(b_actual)
+				and b_actual.receptor_destino == self
+				and not tiene_posesion
+			)
+
+			# Prioridad 1: el pase al hueco manda al jugador al punto proyectado.
+			# No permitir que la recepción asistida sobrescriba el sprint.
+			if _corriendo_al_espacio:
 				_procesar_carrera_al_espacio(delta)
+			elif es_mi_recepcion:
+				_procesar_recepcion_asistida(delta, b_actual)
 			elif _esperando_recepcion_pase:
 				_procesar_recepcion_pase(delta)
 			elif es_controlado:
 				_procesar_input_jugador()
 			else:
 				_procesar_ia_tactica(delta)
-			
+
 			_aplicar_movimiento(delta)
 	
 	if _en_posicion_saque:
@@ -2172,6 +2213,10 @@ func _procesar_input_jugador() -> void:
 
 ## Acción del Botón 3 (Ataque: TIRO [Normal, Colocado Swipe Down, Vaselina Swipe Up] | Defensa: ENTRADA / BARRIDA)
 func accion_principal_presionada(potencia: float = 0.5, tipo_tiro: int = TipoTiro.NORMAL) -> void:
+	var nodo_ent_tl: Node = get_tree().get_first_node_in_group("entrenamiento_tiro_libre")
+	if nodo_ent_tl != null and nodo_ent_tl.has_method("solicitar_accion_tactica_con_carrera"):
+		if bool(nodo_ent_tl.call("solicitar_accion_tactica_con_carrera", self, "TIRO", potencia, tipo_tiro)):
+			return
 	var balon: Balon3D = _obtener_balon_juego()
 	var dist_balon: float = global_position.distance_to(balon.global_position) if balon else 99.0
 	
@@ -2185,6 +2230,10 @@ func accion_principal_presionada(potencia: float = 0.5, tipo_tiro: int = TipoTir
 
 ## Acción del Botón 1 (Ataque: PASE [Raso Normal, Elevado/Sombrerito Swipe Up] | Defensa: CAMBIAR JUGADOR)
 func accion_pase_presionada(potencia: float = 0.5, tipo_pase: int = TipoPase.RASO) -> void:
+	var nodo_ent_tl: Node = get_tree().get_first_node_in_group("entrenamiento_tiro_libre")
+	if nodo_ent_tl != null and nodo_ent_tl.has_method("solicitar_accion_tactica_con_carrera"):
+		if bool(nodo_ent_tl.call("solicitar_accion_tactica_con_carrera", self, "PASE", potencia, tipo_pase)):
+			return
 	var balon: Balon3D = _obtener_balon_juego()
 	var es_saque: bool = (balon != null and (balon.sacador_autorizado == self or _en_posicion_saque))
 	var dist_balon: float = global_position.distance_to(balon.global_position) if balon else 99.0
@@ -2199,6 +2248,10 @@ func accion_pase_presionada(potencia: float = 0.5, tipo_pase: int = TipoPase.RAS
 
 ## Acción del Botón 2 (Ataque: HUECO [Conos de Pase Predictivos] | Defensa: PRESIÓN 2° DEFENSOR)
 func accion_hueco_presionada(potencia: float = 0.5) -> void:
+	var nodo_ent_tl: Node = get_tree().get_first_node_in_group("entrenamiento_tiro_libre")
+	if nodo_ent_tl != null and nodo_ent_tl.has_method("solicitar_accion_tactica_con_carrera"):
+		if bool(nodo_ent_tl.call("solicitar_accion_tactica_con_carrera", self, "HUECO", potencia, 0)):
+			return
 	var balon: Balon3D = _obtener_balon_juego()
 	var es_saque: bool = (balon != null and (balon.sacador_autorizado == self or _en_posicion_saque))
 	var dist_balon: float = global_position.distance_to(balon.global_position) if balon else 99.0
@@ -2658,7 +2711,9 @@ func ejecutar_pase_hueco(potencia: float = 0.5) -> void:
 	var companero: Jugador3D = _buscar_mejor_receptor(dir_busqueda, potencia)
 	
 	if companero != null and companero.posicion_tactica != "PORTERO":
-		_balon_referencia.receptor_destino = companero
+		# Un pase al hueco se resuelve mediante carrera a p_destino,
+		# no mediante el bloqueo de recepción asistida hacia el balón.
+		_balon_referencia.receptor_destino = null
 		var pos_origen: Vector3 = global_position + Vector3(0.0, 0.25, 0.0) if era_saque_mano else _balon_referencia.global_position
 		if era_saque_mano:
 			_balon_referencia.global_position = pos_origen
@@ -2708,11 +2763,12 @@ func ejecutar_pase_hueco(potencia: float = 0.5) -> void:
 		if gestor_sc and gestor_sc.has_method("notificar_toque_saque_centro"):
 			gestor_sc.notificar_toque_saque_centro()
 		
-		# Activar "Pasa y Corre" en el pasador y ordenar al receptor atacar el hueco filtrado
+		# Activar "Pasa y Corre" en el pasador y ordenar al receptor atacar el punto filtrado.
 		if era_controlado_local:
 			iniciar_pasa_y_corre(dir_intencion_joystick)
-		
-		companero.asignar_objetivo_carrera_hueco(p_destino, t_trayectoria + 0.70)
+
+		companero.correr_al_espacio(p_destino, t_trayectoria + 0.70)
+
 		if equipo == Equipo.LOCAL and es_controlado:
 			_transferir_control_a(companero)
 	else:
@@ -4439,8 +4495,9 @@ func _animar_extremidades(delta: float) -> void:
 	_ang_pierna_der_z = lerpf(_ang_pierna_der_z, 0.0, delta * 12.0)
 	_ang_brazo_izq_z = lerpf(_ang_brazo_izq_z, 0.0, delta * 12.0)
 	_ang_brazo_der_z = lerpf(_ang_brazo_der_z, 0.0, delta * 12.0)
+	inclinacion_golpeo_tl = move_toward(inclinacion_golpeo_tl, 0.0, delta * 1.65)
 	if visual:
-		visual.rotation.z = lerpf(visual.rotation.z, 0.0, delta * 12.0)
+		visual.rotation.z = lerpf(visual.rotation.z, inclinacion_golpeo_tl, clampf(delta * 16.0, 0.0, 1.0))
 
 	# ==========================================================================
 	# B. ANIMACIONES DE JUGADORES DE CAMPO (Y TROTE DE ENTRADA)
@@ -4459,29 +4516,46 @@ func _animar_extremidades(delta: float) -> void:
 		_sincronizar_articulaciones_actuales(tiene_pivotes_legacy)
 		return
 
-	# 1b. Pose compacta de Barrera de Tiro Libre (hombro con hombro protegiendo zona media/baja)
+	# 1b. Pose compacta de Barrera de Tiro Libre (hombro con hombro protegiendo zona media/baja + salto reactivo)
 	if en_pose_barrera:
+		var offset_y_barrera: float = 0.0
+		var flex_rodilla_barrera: float = -0.22
+		if _t_salto_barrera >= 0.0:
+			_t_salto_barrera += delta
+			if _t_salto_barrera < _retraso_salto_barrera:
+				offset_y_barrera = -0.05
+				flex_rodilla_barrera = -0.42
+			else:
+				var t_aire: float = _t_salto_barrera - _retraso_salto_barrera
+				if t_aire <= _duracion_salto_barrera:
+					var fase_s: float = clampf(t_aire / _duracion_salto_barrera, 0.0, 1.0)
+					offset_y_barrera = sin(fase_s * PI) * _altura_max_salto_barrera
+					flex_rodilla_barrera = -0.12
+				else:
+					_t_salto_barrera = -1.0
+		if area_torso_piernas_cabeza != null:
+			area_torso_piernas_cabeza.position.y = maxf(0.0, offset_y_barrera)
 		_ang_pierna_izq_x = lerpf(_ang_pierna_izq_x, 0.14, delta * 14.0)
 		_ang_pierna_der_x = lerpf(_ang_pierna_der_x, 0.14, delta * 14.0)
 		_ang_pierna_izq_z = lerpf(_ang_pierna_izq_z, 0.04, delta * 14.0)
 		_ang_pierna_der_z = lerpf(_ang_pierna_der_z, -0.04, delta * 14.0)
-		_ang_rodilla_izq_x = lerpf(_ang_rodilla_izq_x, -0.22, delta * 14.0)
-		_ang_rodilla_der_x = lerpf(_ang_rodilla_der_x, -0.22, delta * 14.0)
-		_ang_brazo_izq_x = lerpf(_ang_brazo_izq_x, 0.42, delta * 14.0)
-		_ang_brazo_der_x = lerpf(_ang_brazo_der_x, 0.42, delta * 14.0)
-		_ang_brazo_izq_z = lerpf(_ang_brazo_izq_z, -0.24, delta * 14.0)
-		_ang_brazo_der_z = lerpf(_ang_brazo_der_z, 0.24, delta * 14.0)
-		_ang_codo_izq_z = lerpf(_ang_codo_izq_z, 0.88, delta * 14.0)
-		_ang_codo_der_z = lerpf(_ang_codo_der_z, -0.88, delta * 14.0)
+		_ang_rodilla_izq_x = lerpf(_ang_rodilla_izq_x, flex_rodilla_barrera, delta * 14.0)
+		_ang_rodilla_der_x = lerpf(_ang_rodilla_der_x, flex_rodilla_barrera, delta * 14.0)
+		_ang_brazo_izq_x = lerpf(_ang_brazo_izq_x, 0.36, delta * 14.0)
+		_ang_brazo_der_x = lerpf(_ang_brazo_der_x, 0.36, delta * 14.0)
+		_ang_brazo_izq_z = lerpf(_ang_brazo_izq_z, -0.22, delta * 14.0)
+		_ang_brazo_der_z = lerpf(_ang_brazo_der_z, 0.22, delta * 14.0)
+		_ang_codo_izq_z = lerpf(_ang_codo_izq_z, 0.85, delta * 14.0)
+		_ang_codo_der_z = lerpf(_ang_codo_der_z, -0.85, delta * 14.0)
 		if visual:
-			visual.rotation.x = lerpf(visual.rotation.x, -0.06, delta * 14.0)
-			visual.position.y = lerpf(visual.position.y, 0.0, delta * 14.0)
+			visual.rotation.x = lerpf(visual.rotation.x, -0.05, delta * 14.0)
+			visual.position.y = lerpf(visual.position.y, offset_y_barrera, delta * 20.0)
 		_sincronizar_articulaciones_actuales(tiene_pivotes_legacy)
 		return
 
-	# 1c. Carrera previa de Tiro Libre (2-3 pasos rápidos de aproximación antes del impacto)
+	# 1c. Carrera previa de Tiro Libre (zancada rítmica acelerada hacia el balón)
 	if _en_carrera_tiro_libre:
-		_fase_carrera = fmod(_fase_carrera + delta * 25.0, TAU)
+		_fase_carrera = fmod(_fase_carrera + delta * 17.5, TAU)
 		var onda_tl: float = sin(_fase_carrera)
 		_ang_pierna_izq_x = onda_tl * 0.82
 		_ang_pierna_der_x = -onda_tl * 0.82
@@ -4506,6 +4580,9 @@ func _animar_extremidades(delta: float) -> void:
 		_ang_rodilla_izq_x = -0.22 * absf(fase_patada)
 		_ang_brazo_izq_x = fase_patada * 0.75
 		_ang_brazo_der_x = -fase_patada * 0.55
+		if absf(inclinacion_golpeo_tl) > 0.08:
+			_ang_brazo_izq_z = lerpf(_ang_brazo_izq_z, 0.88, delta * 22.0)
+			_ang_brazo_der_z = lerpf(_ang_brazo_der_z, -0.82, delta * 22.0)
 		if visual:
 			visual.rotation.x = lerpf(visual.rotation.x, 0.08 * fase_patada, delta * 15.0)
 			visual.position.y = lerpf(visual.position.y, 0.0, delta * 15.0)
@@ -4534,24 +4611,37 @@ func _animar_extremidades(delta: float) -> void:
 			visual.rotation.x = lerpf(visual.rotation.x, inclinacion_carrera, delta * 10.0)
 			visual.position.y = abs(cos(_fase_carrera)) * 0.038
 	else:
-		_ang_pierna_izq_x = lerpf(_ang_pierna_izq_x, 0.0, delta * 12.0)
-		_ang_pierna_der_x = lerpf(_ang_pierna_der_x, 0.0, delta * 12.0)
-		_ang_rodilla_izq_x = lerpf(_ang_rodilla_izq_x, 0.0, delta * 12.0)
-		_ang_rodilla_der_x = lerpf(_ang_rodilla_der_x, 0.0, delta * 12.0)
-		_ang_brazo_izq_x = lerpf(_ang_brazo_izq_x, 0.0, delta * 12.0)
-		_ang_brazo_der_x = lerpf(_ang_brazo_der_x, 0.0, delta * 12.0)
-		_ang_codo_izq_z = lerpf(_ang_codo_izq_z, 0.28, delta * 12.0)
-		_ang_codo_der_z = lerpf(_ang_codo_der_z, -0.28, delta * 12.0)
+		if _en_posicion_saque:
+			_ang_pierna_izq_x = lerpf(_ang_pierna_izq_x, 0.08, delta * 10.0)
+			_ang_pierna_der_x = lerpf(_ang_pierna_der_x, -0.10, delta * 10.0)
+			_ang_rodilla_izq_x = lerpf(_ang_rodilla_izq_x, -0.12, delta * 10.0)
+			_ang_rodilla_der_x = lerpf(_ang_rodilla_der_x, -0.12, delta * 10.0)
+			_ang_brazo_izq_x = lerpf(_ang_brazo_izq_x, 0.14, delta * 10.0)
+			_ang_brazo_der_x = lerpf(_ang_brazo_der_x, -0.10, delta * 10.0)
+			_ang_codo_izq_z = lerpf(_ang_codo_izq_z, 0.36, delta * 10.0)
+			_ang_codo_der_z = lerpf(_ang_codo_der_z, -0.36, delta * 10.0)
+			if visual:
+				visual.rotation.x = lerpf(visual.rotation.x, -0.05, delta * 10.0)
+				visual.position.y = lerpf(visual.position.y, 0.0, delta * 10.0)
+		else:
+			_ang_pierna_izq_x = lerpf(_ang_pierna_izq_x, 0.0, delta * 12.0)
+			_ang_pierna_der_x = lerpf(_ang_pierna_der_x, 0.0, delta * 12.0)
+			_ang_rodilla_izq_x = lerpf(_ang_rodilla_izq_x, 0.0, delta * 12.0)
+			_ang_rodilla_der_x = lerpf(_ang_rodilla_der_x, 0.0, delta * 12.0)
+			_ang_brazo_izq_x = lerpf(_ang_brazo_izq_x, 0.0, delta * 12.0)
+			_ang_brazo_der_x = lerpf(_ang_brazo_der_x, 0.0, delta * 12.0)
+			_ang_codo_izq_z = lerpf(_ang_codo_izq_z, 0.28, delta * 12.0)
+			_ang_codo_der_z = lerpf(_ang_codo_der_z, -0.28, delta * 12.0)
 
-		if visual:
-			visual.rotation.x = lerpf(visual.rotation.x, 0.0, delta * 12.0)
-			visual.position.y = lerpf(visual.position.y, 0.0, delta * 12.0)
+			if visual:
+				visual.rotation.x = lerpf(visual.rotation.x, 0.0, delta * 12.0)
+				visual.position.y = lerpf(visual.position.y, 0.0, delta * 12.0)
 
 	_sincronizar_articulaciones_actuales(tiene_pivotes_legacy)
 
 
 func _sincronizar_articulaciones_actuales(tiene_pivotes_legacy: bool) -> void:
-	if esqueleto_humanoide != null and posicion_tactica != "PORTERO" and not en_pose_barrera:
+	if esqueleto_humanoide != null and posicion_tactica != "PORTERO":
 		_aplicar_pose_esqueleto_actual()
 	if tiene_pivotes_legacy:
 		pivote_pierna_izq.rotation.x = _ang_pierna_izq_x

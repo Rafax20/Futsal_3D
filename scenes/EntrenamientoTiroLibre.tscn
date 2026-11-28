@@ -467,6 +467,9 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
+[node name="TouchControls" parent="UIEntrenamiento" instance=ExtResource("5_touch_controls_scene")]
+visible = false
+
 [node name="BarraSuperior" type="HBoxContainer" parent="UIEntrenamiento"]
 anchors_preset = 10
 anchor_right = 1.0
@@ -510,10 +513,10 @@ layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -290.0
-offset_top = 16.0
-offset_right = 290.0
-offset_bottom = 60.0
+offset_left = -215.0
+offset_top = 14.0
+offset_right = 335.0
+offset_bottom = 54.0
 grow_horizontal = 2
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_panel_instruccion")
@@ -521,7 +524,7 @@ theme_override_styles/panel = SubResource("StyleBoxFlat_panel_instruccion")
 [node name="LabelInstruccion" type="Label" parent="UIEntrenamiento/PanelSeleccionPosicion/PanelInstruccion"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.92, 0.96, 1, 1)
-theme_override_font_sizes/font_size = 14
+theme_override_font_sizes/font_size = 13
 text = "ARRASTRA EL BALÓN EN CAMPO RIVAL  •  DISTANCIA: 10.5 m  (BARRERA: 3)"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -558,16 +561,20 @@ mouse_filter = 2
 
 [node name="LabelGuiaSwipe" type="Label" parent="UIEntrenamiento/PanelEjecucionTiroLibre"]
 layout_mode = 1
-anchors_preset = 5
+anchors_preset = 7
 anchor_left = 0.5
+anchor_top = 1.0
 anchor_right = 0.5
-offset_left = -380.0
-offset_top = 18.0
-offset_right = 380.0
-offset_bottom = 50.0
+anchor_bottom = 1.0
+offset_left = -330.0
+offset_top = -38.0
+offset_right = 330.0
+offset_bottom = -10.0
 grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.92, 0.42, 0.96)
-theme_override_font_sizes/font_size = 14
+theme_override_font_sizes/font_size = 13
 text = "◀ IZQUIERDA (45%): PANEO DE CÁMARA  •  DERECHA (55%): TRAZA PARA DISPARAR Y CURVAR ▶"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -623,51 +630,45 @@ mouse_filter = 2
 max_value = 1.0
 show_percentage = false
 
-[node name="ContenedorBotonesAux" type="HBoxContainer" parent="UIEntrenamiento/PanelEjecucionTiroLibre"]
+[node name="ContenedorBotonesAux" type="VBoxContainer" parent="UIEntrenamiento/PanelEjecucionTiroLibre"]
 layout_mode = 1
-anchors_preset = 7
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -265.0
-offset_top = -68.0
-offset_right = 265.0
-offset_bottom = -20.0
-grow_horizontal = 2
-grow_vertical = 0
-theme_override_constants/separation = 12
-alignment = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -208.0
+offset_top = 14.0
+offset_right = -18.0
+offset_bottom = 158.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_constants/separation = 8
 
 [node name="BotonCambiarVista" type="Button" parent="UIEntrenamiento/PanelEjecucionTiroLibre/ContenedorBotonesAux"]
-custom_minimum_size = Vector2(150, 46)
+custom_minimum_size = Vector2(190, 42)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 theme_override_styles/normal = SubResource("StyleBoxFlat_btn_aux")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_aux")
 text = "🎥 CAMBIAR VISTA"
 
 [node name="BotonElegirLanzador" type="Button" parent="UIEntrenamiento/PanelEjecucionTiroLibre/ContenedorBotonesAux"]
-custom_minimum_size = Vector2(160, 46)
+custom_minimum_size = Vector2(190, 42)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 theme_override_styles/normal = SubResource("StyleBoxFlat_btn_aux")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_aux")
 text = "👟 ELEGIR LANZADOR"
 
 [node name="BotonCambioPosicion" type="Button" parent="UIEntrenamiento/PanelEjecucionTiroLibre/ContenedorBotonesAux"]
-custom_minimum_size = Vector2(180, 46)
+custom_minimum_size = Vector2(190, 42)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 theme_override_styles/normal = SubResource("StyleBoxFlat_btn_aux")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_aux")
 text = "📍 CAMBIO DE POSICIÓN"
-
-[node name="TouchControls" parent="UIEntrenamiento" instance=ExtResource("5_touch_controls_scene")]
-visible = false
 
 [node name="BannerResultado" type="PanelContainer" parent="UIEntrenamiento"]
 visible = false

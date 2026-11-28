@@ -87,6 +87,7 @@ signal cuenta_regresiva_4s_actualizada(segundos_restantes: float, activa: bool)
 
 @onready var panel_ejecucion: Control = $UIEntrenamiento/PanelEjecucionTiroLibre as Control
 @onready var touch_controls: TouchControls = get_node_or_null("UIEntrenamiento/TouchControls") as TouchControls
+@onready var contenedor_botones_aux: Control = get_node_or_null("UIEntrenamiento/PanelEjecucionTiroLibre/ContenedorBotonesAux") as Control
 
 @onready var btn_cambiar_vista: Button = $UIEntrenamiento/PanelEjecucionTiroLibre/ContenedorBotonesAux/BotonCambiarVista as Button
 @onready var btn_elegir_lanzador: Button = $UIEntrenamiento/PanelEjecucionTiroLibre/ContenedorBotonesAux/BotonElegirLanzador as Button
@@ -125,17 +126,28 @@ var _indicador_cono_pase: Node3D = null
 var _mesh_flecha_pase: MeshInstance3D = null
 var _mat_cono_pase: StandardMaterial3D = null
 
-# Estado de ejecución del disparo, carrera previa (~0.35s) y seguimiento post-impacto
+# Estado de ejecución del disparo, pausa pre-carrera, carrera diagonal (~0.72s) y seguimiento post-impacto
 var _disparo_realizado: bool = false
+var _en_pausa_post_swipe_tl: bool = false
+var _tiempo_pausa_post_swipe_tl: float = 0.0
+var _duracion_pausa_post_swipe_tl: float = 0.22
 var _en_secuencia_carrera_tl: bool = false
 var _tiempo_carrera_tl: float = 0.0
-var _duracion_carrera_tl: float = 0.35
+var _duracion_carrera_tl: float = 0.72
 var _pos_inicio_carrera_tl: Vector3 = Vector3.ZERO
 var _pos_impacto_carrera_tl: Vector3 = Vector3.ZERO
 var _dir_tiro_pendiente: Vector3 = Vector3(1.0, 0.0, 0.0)
 var _impulso_pendiente: Vector3 = Vector3.ZERO
 var _comba_pendiente: float = 0.0
 var _es_cucharita_pendiente: bool = false
+var _intensidad_folha_pendiente: float = 0.0
+var _t_vuelo_estimado_pendiente: float = 0.60
+var _accion_tactica_pendiente: String = ""
+var _potencia_tactica_pendiente: float = 0.55
+var _subtipo_tactico_pendiente: int = 0
+var _destino_tactico_pendiente: Vector3 = Vector3.ZERO
+var _ejecutando_impacto_tactico: bool = false
+var _vel_follow_through_tl: Vector3 = Vector3.ZERO
 var _tiempo_post_impacto: float = 0.0
 var _goles_convertidos: int = 0
 var _intentos_totales: int = 0
@@ -157,10 +169,10 @@ var _defensores_barrera: Array[Jugador3D] = []
 var _posiciones_barrera: Array[Vector3] = []
 
 # Control del usuario (espejo del cursor del motor: grupo "jugador_activo") y transición a LIVE_PLAY
-const COOLDOWN_GOLPEO_LANZADOR: float = 0.25
-const VENTANA_BARRERA_VIVA: float = 0.60
+const COOLDOWN_GOLPEO_LANZADOR: float = 0.45
+const VENTANA_BARRERA_VIVA: float = 1.25
 const LIMITE_POSESION_RIVAL_S: float = 2.0
-const REGRESO_CAMARA_TRAS_TIRO_S: float = 1.25
+const REGRESO_CAMARA_TRAS_TIRO_S: float = 1.20
 const HISTERESIS_CURSOR_M: float = 1.0
 
 var _jugador_activo_actual: Jugador3D = null
@@ -410,7 +422,7 @@ func _conectar_senales_ui() -> void:
 
 
 func _on_modo_regla_pressed() -> void:
-	if _en_secuencia_carrera_tl or estado_actual == EstadoEntrenamiento.TRANSICION_FADE:
+	if _en_secuencia_carrera_tl or _en_pausa_post_swipe_tl or estado_actual == EstadoEntrenamiento.TRANSICION_FADE:
 		return
 	_indice_modo_regla = (_indice_modo_regla + 1) % 3
 	if _indice_modo_regla == 0:
@@ -456,8 +468,14 @@ func _entrar_estado_seleccion_posicion(inmediato: bool = false) -> void:
 	cuenta_regresiva_4s_actualizada.emit(0.0, false)
 	toques_en_jugada = 0
 	_disparo_realizado = false
+	_en_pausa_post_swipe_tl = false
+	_tiempo_pausa_post_swipe_tl = 0.0
 	_en_secuencia_carrera_tl = false
 	_tiempo_carrera_tl = 0.0
+	_accion_tactica_pendiente = ""
+	_ejecutando_impacto_tactico = false
+	_vel_follow_through_tl = Vector3.ZERO
+	_intensidad_folha_pendiente = 0.0
 	_tiempo_post_impacto = 0.0
 	_ultimo_mensaje_atajada = ""
 	_jugador_activo_actual = lanzador
@@ -474,6 +492,10 @@ func _entrar_estado_seleccion_posicion(inmediato: bool = false) -> void:
 		_indicador_cono_pase.visible = false
 	if touch_controls:
 		touch_controls.visible = false
+		touch_controls.set_process_input(false)
+		touch_controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if touch_controls.has_method("_soltar_joystick"):
+			touch_controls._soltar_joystick()
 	if barra_potencia_swipe:
 		barra_potencia_swipe.visible = false
 	if panel_cuenta_4s:
@@ -625,8 +647,14 @@ func _on_confirmar_posicion_pressed() -> void:
 func _iniciar_estado_ejecucion() -> void:
 	estado_actual = EstadoEntrenamiento.FREE_KICK_SETUP
 	_disparo_realizado = false
+	_en_pausa_post_swipe_tl = false
+	_tiempo_pausa_post_swipe_tl = 0.0
 	_en_secuencia_carrera_tl = false
 	_tiempo_carrera_tl = 0.0
+	_accion_tactica_pendiente = ""
+	_ejecutando_impacto_tactico = false
+	_vel_follow_through_tl = Vector3.ZERO
+	_intensidad_folha_pendiente = 0.0
 	_tiempo_post_impacto = 0.0
 	_kicker_en_cooldown = null
 	_t_cooldown_golpeo = 0.0
@@ -650,6 +678,8 @@ func _iniciar_estado_ejecucion() -> void:
 		panel_seleccion.visible = false
 	if panel_ejecucion:
 		panel_ejecucion.visible = true
+	if contenedor_botones_aux:
+		contenedor_botones_aux.visible = true
 	if label_guia_swipe:
 		label_guia_swipe.visible = true
 
@@ -740,8 +770,9 @@ func setup_kicker_transform(pateador: Jugador3D, pos_balon: Vector3, pos_arco: V
 	_base_forward_tl = dir_to_goal
 	_direccion_apuntado_tactico = dir_to_goal
 
-	# 2. Situar al lanzador a 1.5 m detrás del balón mirando hacia el arco
-	var pos_lanzador: Vector3 = pos_balon - dir_to_goal * 1.5
+	# 2. Situar al lanzador perfilado en diagonal (~35°) detrás e izquierda del balón para despejar la visión
+	var vec_derecha: Vector3 = Vector3(-dir_to_goal.z, 0.0, dir_to_goal.x).normalized()
+	var pos_lanzador: Vector3 = pos_balon - dir_to_goal * 1.62 - vec_derecha * 1.12
 	pos_lanzador.y = 0.0
 	_pos_fija_lanzador = pos_lanzador
 
@@ -754,14 +785,15 @@ func setup_kicker_transform(pateador: Jugador3D, pos_balon: Vector3, pos_arco: V
 	pateador.global_position = pos_lanzador
 	pateador.velocity = Vector3.ZERO
 
-	# 3. Orientar al lanzador estrictamente hacia el arco rival (pecho al arco, espalda a la cámara OTS)
-	pateador.look_at(pos_lanzador + dir_to_goal * 10.0, Vector3.UP)
+	# 3. Orientar al lanzador perfilado en diagonal hacia el balón y la portería rival
+	var dir_perfil: Vector3 = (dir_to_goal * 0.84 + vec_derecha * 0.34).normalized()
+	pateador.look_at(pos_lanzador + dir_perfil * 10.0, Vector3.UP)
 	pateador.rotation.x = 0.0
 	pateador.rotation.z = 0.0
 
 	# 4. Verificación de seguridad anatómica contra rotación invertida de 180° de cara a la cámara:
 	# En Godot el vector frontal natural del nodo es -basis.z.
-	if (-pateador.global_transform.basis.z).dot(dir_to_goal) < 0.5:
+	if (-pateador.global_transform.basis.z).dot(dir_perfil) < 0.5:
 		pateador.rotation.y += PI
 
 	# Asegurar alineación del nodo visual interno (Visual / ModeloJugador)
@@ -984,7 +1016,7 @@ func _input(event: InputEvent) -> void:
 
 	if estado_actual == EstadoEntrenamiento.SELECCION_POSICION:
 		_manejar_input_seleccion_posicion(event)
-	elif estado_actual == EstadoEntrenamiento.FREE_KICK_SETUP and not _disparo_realizado and not _en_secuencia_carrera_tl:
+	elif estado_actual == EstadoEntrenamiento.FREE_KICK_SETUP and not _disparo_realizado and not _en_secuencia_carrera_tl and not _en_pausa_post_swipe_tl:
 		if _vista_cenital_alterna:
 			_manejar_input_tactico(event)
 		else:
@@ -1004,9 +1036,11 @@ func _es_clic_sobre_ui_interactiva(pos_pantalla: Vector2) -> bool:
 		if b != null and b.is_visible_in_tree() and b.get_global_rect().has_point(pos_pantalla):
 			return true
 	if touch_controls != null and touch_controls.is_visible_in_tree():
-		if touch_controls.joystick_base != null and touch_controls.joystick_base.get_global_rect().grow(25.0).has_point(pos_pantalla):
+		if touch_controls.joystick_base != null and touch_controls.joystick_base.is_visible_in_tree() and touch_controls.joystick_base.get_global_rect().grow(25.0).has_point(pos_pantalla):
 			return true
-		if touch_controls.botones_accion != null and touch_controls.botones_accion.get_global_rect().grow(15.0).has_point(pos_pantalla):
+		if touch_controls.botones_accion != null and touch_controls.botones_accion.is_visible_in_tree() and touch_controls.botones_accion.get_global_rect().grow(15.0).has_point(pos_pantalla):
+			return true
+		if touch_controls.has_method("_detectar_boton_tocado") and touch_controls._detectar_boton_tocado(pos_pantalla) != null:
 			return true
 	return false
 
@@ -1129,7 +1163,7 @@ func _iniciar_paneo_camara(touch_id: int, pos: Vector2) -> void:
 
 
 func _actualizar_paneo_camara(pos: Vector2) -> void:
-	if _disparo_realizado or _en_secuencia_carrera_tl:
+	if _disparo_realizado or _en_secuencia_carrera_tl or _en_pausa_post_swipe_tl:
 		return
 	var delta_x: float = pos.x - _pan_pos_previa.x
 	_pan_pos_previa = pos
@@ -1141,18 +1175,22 @@ func _actualizar_paneo_camara(pos: Vector2) -> void:
 			dir_apuntado = dir_apuntado.normalized()
 		var pateador: Jugador3D = _jugador_activo_actual if _jugador_activo_actual != null else lanzador
 		if pateador != null and is_instance_valid(pateador) and balon != null:
-			var pos_lanzador: Vector3 = balon.global_position - dir_apuntado * 1.5
+			var vec_derecha_pan: Vector3 = Vector3(-dir_apuntado.z, 0.0, dir_apuntado.x).normalized()
+			var pos_lanzador: Vector3 = balon.global_position - dir_apuntado * 1.62 - vec_derecha_pan * 1.12
 			pos_lanzador.y = 0.0
 			_pos_fija_lanzador = pos_lanzador
 			pateador.global_position = pos_lanzador
-			pateador.look_at(pos_lanzador + dir_apuntado * 10.0, Vector3.UP)
+			var dir_perfil_pan: Vector3 = (dir_apuntado * 0.84 + vec_derecha_pan * 0.34).normalized()
+			pateador.look_at(pos_lanzador + dir_perfil_pan * 10.0, Vector3.UP)
 			pateador.rotation.x = 0.0
 			pateador.rotation.z = 0.0
-			if (-pateador.global_transform.basis.z).dot(dir_apuntado) < 0.5:
+			if (-pateador.global_transform.basis.z).dot(dir_perfil_pan) < 0.5:
 				pateador.rotation.y += PI
 			pateador._direccion_deseada = dir_apuntado
 			pateador.direccion_virtual = Vector2(dir_apuntado.x, dir_apuntado.z)
 			pateador.fijar_en_saque(true, pos_lanzador)
+		if capa_trazo_swipe:
+			capa_trazo_swipe.queue_redraw()
 
 
 func _finalizar_paneo_camara(pos: Vector2 = Vector2.ZERO) -> void:
@@ -1175,7 +1213,7 @@ func _iniciar_trazo_swipe(touch_id: int, pos: Vector2) -> void:
 	_potencia_swipe_actual = 0.15
 	_comba_swipe_actual = 0.0
 	if barra_potencia_swipe:
-		barra_potencia_swipe.visible = true
+		barra_potencia_swipe.visible = false
 		barra_potencia_swipe.value = _potencia_swipe_actual
 	if capa_trazo_swipe:
 		capa_trazo_swipe.queue_redraw()
@@ -1203,7 +1241,7 @@ func _recalcular_metricas_swipe_en_vivo() -> void:
 	var factor_vel: float = clampf((vel_px_s - 350.0) / 1850.0, 0.15, 1.0)
 	_potencia_swipe_actual = clampf(factor_len * 0.55 + factor_vel * 0.45, 0.15, 1.0)
 	if barra_potencia_swipe:
-		barra_potencia_swipe.visible = true
+		barra_potencia_swipe.visible = false
 		barra_potencia_swipe.value = _potencia_swipe_actual
 
 	var p0: Vector2 = _swipe_puntos[0]
@@ -1311,7 +1349,7 @@ func _detectar_companero_tocado(pos_pantalla: Vector2) -> Jugador3D:
 func _procesar_toque_tactil_pase(pos_pantalla: Vector2) -> bool:
 	if estado_actual != EstadoEntrenamiento.FREE_KICK_SETUP:
 		return false
-	if _disparo_realizado or _en_secuencia_carrera_tl or balon == null:
+	if _disparo_realizado or _en_secuencia_carrera_tl or _en_pausa_post_swipe_tl or balon == null:
 		return false
 	var pateador: Jugador3D = _obtener_ejecutor()
 	if pateador == null:
@@ -1322,8 +1360,7 @@ func _procesar_toque_tactil_pase(pos_pantalla: Vector2) -> bool:
 
 	var receptor_pie: Jugador3D = _detectar_companero_tocado(pos_pantalla)
 	if receptor_pie != null and receptor_pie != pateador:
-		_ejecutar_pase_motor_real(pateador, receptor_pie.global_position, false)
-		return true
+		return solicitar_accion_tactica_con_carrera(pateador, "TAP_PIE", 0.55, 0, receptor_pie.global_position)
 
 	var ray_origin: Vector3 = cam_activa.project_ray_origin(pos_pantalla)
 	var ray_dir: Vector3 = cam_activa.project_ray_normal(pos_pantalla)
@@ -1331,8 +1368,7 @@ func _procesar_toque_tactil_pase(pos_pantalla: Vector2) -> bool:
 	if hit_suelo != null:
 		var punto_suelo: Vector3 = hit_suelo as Vector3
 		if _es_espacio_libre_viable(punto_suelo):
-			_ejecutar_pase_motor_real(pateador, punto_suelo, true)
-			return true
+			return solicitar_accion_tactica_con_carrera(pateador, "TAP_HUECO", 0.60, 0, punto_suelo)
 	return false
 
 
@@ -1401,58 +1437,106 @@ func _obtener_companero_apuntado(dir: Vector3) -> Jugador3D:
 # PIPELINE DE ACCIONES EN VISTA CENITAL / TÁCTICA (PASE, HUECO, TIRO)
 # ==============================================================================
 
-## Transforma el vector del trazo 2D al espacio 3D del mundo usando el vector frontal (`-camera.global_transform.basis.z`)
-## y el vector lateral (`camera.global_transform.basis.x`) de la cámara activa, respetando la pérdida de velocidad lineal
-## en tiros bombeados y activando la "Cucharita" (backspin regresivo) si el trazo vertical es muy pronunciado.
+## Inicia una carrera previa diagonal estilo eFootball antes de ejecutar Pase, Hueco o Tiro desde Vista Táctica o Tap
+func solicitar_accion_tactica_con_carrera(
+	jugador: Jugador3D,
+	tipo_accion: String,
+	potencia: float,
+	subtipo: int = 0,
+	destino_tap: Vector3 = Vector3.ZERO
+) -> bool:
+	if _ejecutando_impacto_tactico or estado_actual != EstadoEntrenamiento.FREE_KICK_SETUP or _disparo_realizado or balon == null:
+		return false
+	if jugador == null or not is_instance_valid(jugador) or jugador != _obtener_ejecutor():
+		return false
+	if _en_pausa_post_swipe_tl or _en_secuencia_carrera_tl:
+		return true
+
+	_accion_tactica_pendiente = tipo_accion
+	_potencia_tactica_pendiente = potencia
+	_subtipo_tactico_pendiente = subtipo
+	_destino_tactico_pendiente = destino_tap
+
+	var dir_aprox: Vector3 = _direccion_apuntado_tactico
+	if (tipo_accion == "TAP_PIE" or tipo_accion == "TAP_HUECO") and destino_tap != Vector3.ZERO:
+		var v_tap: Vector3 = destino_tap - balon.global_position
+		v_tap.y = 0.0
+		if v_tap.length_squared() > 0.01:
+			dir_aprox = v_tap.normalized()
+	elif dir_aprox.length_squared() < 0.01:
+		dir_aprox = _base_forward_tl
+
+	_duracion_pausa_post_swipe_tl = 0.08
+	_duracion_carrera_tl = 0.62
+	_intensidad_folha_pendiente = 0.0
+	_iniciar_secuencia_carrera_y_disparo(dir_aprox.normalized(), 12.0, 0.0, false)
+	return true
+
+
+## Transforma el vector del trazo 2D al espacio 3D del mundo alineado con el paneo de cámara OTS,
+## calculando la compensación balística de curva Magnus y caída Topspin ("Folha Seca") para librar la barrera.
 func _calcular_y_disparar_swipe(_p0: Vector2, _p1: Vector2, delta_vec: Vector2) -> void:
 	var pot_norm: float = clampf(_potencia_swipe_actual, 0.35, 1.0)
-	var ejecutor: Jugador3D = _jugador_activo_actual if _jugador_activo_actual != null else lanzador
+	var ejecutor: Jugador3D = _obtener_ejecutor()
 	var pot_stat: float = ejecutor.potencia_tiro if (ejecutor and "potencia_tiro" in ejecutor) else 80.0
 	var f_pot: float = ejecutor.factor_stat(pot_stat) if (ejecutor and ejecutor.has_method("factor_stat")) else 0.68
 
 	var f_efecto: float = ejecutor.factor_stat(ejecutor.efecto) if (ejecutor and "efecto" in ejecutor and ejecutor.has_method("factor_stat")) else 0.65
 	var f_bp: float = ejecutor.factor_stat(ejecutor.balon_parado) if (ejecutor and "balon_parado" in ejecutor and ejecutor.has_method("factor_stat")) else 0.65
-	var factor_comba_stat: float = lerpf(0.80, 1.25, (f_efecto * 0.6 + f_bp * 0.4))
+	var factor_comba_stat: float = lerpf(0.85, 1.28, (f_efecto * 0.6 + f_bp * 0.4))
 	var comba_ajustada: float = _comba_swipe_actual * factor_comba_stat
 
 	var view_rect: Rect2 = get_viewport().get_visible_rect()
 	var desvio_x_norm: float = clampf(delta_vec.x / (view_rect.size.x * 0.32), -1.0, 1.0)
 	var dist_vertical_px: float = maxf(25.0, -delta_vec.y)
-	var altura_norm: float = clampf(dist_vertical_px / (view_rect.size.y * 0.42), 0.05, 1.0)
-
-	# Prohibir vaselina/globo involuntario en tiro libre directo: trayectoria tensa hacia el plano de gol (X = 20.0)
-	var target_y: float = clampf(lerpf(0.20, 2.10, altura_norm), 0.15, 2.15)
-	var target_z: float = clampf(desvio_x_norm * 1.48 - comba_ajustada * 0.32, -1.52, 1.52)
-
-	var rapidez_frontal: float = lerpf(19.0, 25.0, pot_norm * 0.65 + f_pot * 0.35)
-	if ejecutor and ejecutor.has_method("tiene_rasgo") and ejecutor.tiene_rasgo("Cañonero"):
-		rapidez_frontal *= 1.06
+	var altura_norm: float = clampf(dist_vertical_px / (view_rect.size.y * 0.40), 0.05, 1.0)
 
 	var pos_b: Vector3 = balon.global_position if balon != null else Vector3.ZERO
-	var delta_x: float = maxf(1.0, 20.0 - pos_b.x)
+	var delta_x: float = maxf(1.5, 20.0 - pos_b.x)
+
+	# 1. Alinear el punto objetivo horizontal con el paneo actual de la cámara OTS + desvío del trazo
+	var dir_cam_tl: Vector3 = camara.obtener_direccion_apuntado_tl() if camara != null else _base_forward_tl
+	var z_apuntado_cam: float = 0.0
+	if dir_cam_tl.x > 0.15:
+		z_apuntado_cam = clampf(pos_b.z + dir_cam_tl.z * (delta_x / dir_cam_tl.x), -2.6, 2.6)
+	var target_z_final: float = clampf(z_apuntado_cam + desvio_x_norm * 1.42, -1.62, 1.62)
+	var target_y: float = clampf(lerpf(0.22, 1.88, altura_norm), 0.18, 1.92)
+
+	# 2. Moderar rapidez frontal en tiros curvos/elevados sobre la barrera y activar caída Folha Seca
+	var peso_arco_alto: float = smoothstep(0.42, 0.90, altura_norm)
+	var rapidez_raso: float = lerpf(19.5, 24.8, pot_norm * 0.65 + f_pot * 0.35)
+	var rapidez_folha: float = lerpf(15.8, 19.2, pot_norm * 0.60 + f_pot * 0.40)
+	var rapidez_frontal: float = lerpf(rapidez_raso, rapidez_folha, peso_arco_alto)
+	if ejecutor and ejecutor.has_method("tiene_rasgo") and ejecutor.tiene_rasgo("Cañonero"):
+		rapidez_frontal *= 1.05
+
 	var t_vuelo: float = delta_x / rapidez_frontal
+	var intensidad_folha: float = clampf(peso_arco_alto * lerpf(0.75, 1.15, pot_norm) + absf(comba_ajustada) * 0.28, 0.0, 1.25)
+	var acel_folha_balon: float = balon.aceleracion_folha_seca if (balon != null) else 9.2
+	var caida_extra_folha: float = 0.25 * acel_folha_balon * intensidad_folha * t_vuelo * t_vuelo
+
+	# 3. Compensación analítica de la deflexión lateral Magnus para abrir el tiro fuera de la barrera y cerrarlo al palo
+	var masa_b: float = balon.mass if (balon != null and balon.mass > 0.05) else 0.43
+	var spin_b: float = balon.factor_spin if balon != null else 3.85
+	var lambda_b: float = balon.lambda_decaimiento_magnus if (balon != null and balon.lambda_decaimiento_magnus > 0.1) else 2.85
+	var a0_lat: float = (spin_b / masa_b) * comba_ajustada
+	var deflexion_magnus_z: float = a0_lat * ((t_vuelo / lambda_b) - ((1.0 - exp(-lambda_b * t_vuelo)) / (lambda_b * lambda_b)))
+	var target_z_salida: float = target_z_final - deflexion_magnus_z * 0.85
+
 	var g_val: float = 9.8
-	# Compensación de gravedad con caída seca ("folha seca")
-	var vy: float = (target_y - pos_b.y) / t_vuelo + 0.5 * g_val * t_vuelo - 0.22
-	var vz: float = (target_z - pos_b.z) / t_vuelo
+	var vy: float = (target_y - pos_b.y + caida_extra_folha) / t_vuelo + 0.5 * g_val * t_vuelo
+	var vz: float = (target_z_salida - pos_b.z) / t_vuelo
 	var vel_vector: Vector3 = Vector3(rapidez_frontal, vy, vz)
 	var dir_tiro_3d: Vector3 = vel_vector.normalized()
 	var rapidez_efectiva: float = vel_vector.length()
 
+	_accion_tactica_pendiente = ""
+	_intensidad_folha_pendiente = intensidad_folha
+	_t_vuelo_estimado_pendiente = t_vuelo
 	_iniciar_secuencia_carrera_y_disparo(dir_tiro_3d, rapidez_efectiva, comba_ajustada, false)
 
-	var tw: Tween = create_tween()
-	tw.tween_interval(0.35)
-	tw.tween_callback(func() -> void:
-		_swipe_puntos.clear()
-		if barra_potencia_swipe:
-			barra_potencia_swipe.visible = false
-		if capa_trazo_swipe:
-			capa_trazo_swipe.queue_redraw()
-	)
 
-
-## Inicia la secuencia de carrera previa (~0.35 s, 2-3 pasos rápidos hacia el balón) antes de aplicar el impacto físico
+## Inicia la pausa de preparación + carrera diagonal rítmica antes de aplicar el impacto físico
 func _iniciar_secuencia_carrera_y_disparo(
 	dir_tiro: Vector3,
 	rapidez_tiro: float,
@@ -1469,24 +1553,33 @@ func _iniciar_secuencia_carrera_y_disparo(
 
 	if label_guia_swipe:
 		label_guia_swipe.visible = false
+	if contenedor_botones_aux:
+		contenedor_botones_aux.visible = false
+
+	if _accion_tactica_pendiente == "":
+		_duracion_pausa_post_swipe_tl = 0.22
+		_duracion_carrera_tl = 0.72
 
 	var pos_b: Vector3 = balon.global_position
 	_dir_tiro_pendiente = dir_tiro
 	_impulso_pendiente = dir_tiro * (rapidez_tiro * balon.mass)
 	_comba_pendiente = comba
 	_es_cucharita_pendiente = es_cucharita
+	_tiempo_pausa_post_swipe_tl = 0.0
+	_en_pausa_post_swipe_tl = true
 	_tiempo_carrera_tl = 0.0
-	_duracion_carrera_tl = 0.35
-	_en_secuencia_carrera_tl = true
+	_en_secuencia_carrera_tl = false
 
 	var ejecutor: Jugador3D = _jugador_activo_actual if _jugador_activo_actual != null else lanzador
 	if ejecutor and is_instance_valid(ejecutor):
 		_pos_inicio_carrera_tl = Vector3(ejecutor.global_position.x, 0.0, ejecutor.global_position.z)
 		var dir_plana: Vector3 = Vector3(dir_tiro.x, 0.0, dir_tiro.z).normalized()
+		if dir_plana.length_squared() < 0.01:
+			dir_plana = _base_forward_tl
 		var vec_der: Vector3 = Vector3(-dir_plana.z, 0.0, dir_plana.x).normalized()
-		_pos_impacto_carrera_tl = Vector3(pos_b.x, 0.0, pos_b.z) - dir_plana * 0.38 - vec_der * 0.16
+		_pos_impacto_carrera_tl = Vector3(pos_b.x, 0.0, pos_b.z) - dir_plana * 0.36 - vec_der * 0.24
 		_pos_impacto_carrera_tl.y = 0.0
-		ejecutor._en_carrera_tiro_libre = true
+		ejecutor._en_carrera_tiro_libre = false
 		var dir_aprox: Vector3 = (_pos_impacto_carrera_tl - _pos_inicio_carrera_tl).normalized()
 		if dir_aprox.length_squared() > 0.01:
 			ejecutor.rotation.y = atan2(-dir_aprox.x, -dir_aprox.z)
@@ -1496,19 +1589,26 @@ func _iniciar_secuencia_carrera_y_disparo(
 
 func _procesar_secuencia_carrera_tl(delta: float) -> void:
 	_tiempo_carrera_tl += delta
-	var progreso: float = clampf(_tiempo_carrera_tl / _duracion_carrera_tl, 0.0, 1.0)
+	var progreso: float = clampf(_tiempo_carrera_tl / maxf(0.1, _duracion_carrera_tl), 0.0, 1.0)
+	var progreso_espacial: float = lerpf(progreso, progreso * progreso, 0.48)
+
+	if camara != null and not _vista_cenital_alterna:
+		camara.actualizar_dolly_carrera_tl(progreso)
 
 	var ejecutor: Jugador3D = _jugador_activo_actual if _jugador_activo_actual != null else lanzador
 	if ejecutor and is_instance_valid(ejecutor):
-		var pos_interp: Vector3 = _pos_inicio_carrera_tl.lerp(_pos_impacto_carrera_tl, progreso)
+		var pos_interp: Vector3 = _pos_inicio_carrera_tl.lerp(_pos_impacto_carrera_tl, progreso_espacial)
 		pos_interp.y = 0.0
 		ejecutor._pos_anclaje_saque = pos_interp
 		ejecutor.global_position = pos_interp
 		ejecutor.rotation.x = 0.0
 		ejecutor.rotation.z = 0.0
-		if progreso >= 0.72 and ejecutor._t_anim_patada <= 0.0:
-			ejecutor._en_carrera_tiro_libre = false
-			ejecutor._t_anim_patada = 0.28
+		if progreso >= 0.76:
+			var es_tiro_fuerte: bool = (_accion_tactica_pendiente == "" or _accion_tactica_pendiente == "TIRO")
+			ejecutor.inclinacion_golpeo_tl = deg_to_rad(26.0 if es_tiro_fuerte else 16.0)
+			if ejecutor._t_anim_patada <= 0.0:
+				ejecutor._en_carrera_tiro_libre = false
+				ejecutor._t_anim_patada = 0.28
 
 	if progreso >= 1.0:
 		_en_secuencia_carrera_tl = false
@@ -1522,18 +1622,60 @@ func _aplicar_impacto_balon_post_carrera() -> void:
 	_disparo_realizado = true
 	_tiempo_post_impacto = 0.0
 
-	var ejecutor: Jugador3D = _jugador_activo_actual if _jugador_activo_actual != null else lanzador
-	var pos_final_tiro: Vector3 = balon.global_position
+	var ejecutor: Jugador3D = _obtener_ejecutor()
+	var pos_b_exacta: Vector3 = balon.global_position
+	var pos_final_tiro: Vector3 = pos_b_exacta
+	var dir_inercia: Vector3 = (_pos_impacto_carrera_tl - _pos_inicio_carrera_tl)
+	dir_inercia.y = 0.0
+	dir_inercia = dir_inercia.normalized() if dir_inercia.length_squared() > 0.01 else Vector3(_dir_tiro_pendiente.x, 0.0, _dir_tiro_pendiente.z).normalized()
+	_vel_follow_through_tl = dir_inercia * 3.1
+
 	if ejecutor and is_instance_valid(ejecutor):
 		ejecutor._en_carrera_tiro_libre = false
 		pos_final_tiro = Vector3(ejecutor.global_position.x, 0.0, ejecutor.global_position.z)
 		ejecutor.fijar_en_saque(true, pos_final_tiro)
 		ejecutor._t_anim_patada = 0.28
-		ejecutor.soltar_posesion()
 		ejecutor.rotation.y = atan2(-_dir_tiro_pendiente.x, -_dir_tiro_pendiente.z)
 		ejecutor.rotation.x = 0.0
 		ejecutor.rotation.z = 0.0
 		ejecutor.velocity = Vector3.ZERO
+
+	# Salto reactivo sincronizado de la barrera ante tiros con elevación hacia portería
+	if (_accion_tactica_pendiente == "" and _dir_tiro_pendiente.y > 0.14) or _accion_tactica_pendiente == "TIRO":
+		for i: int in range(_defensores_barrera.size()):
+			var def: Jugador3D = _defensores_barrera[i]
+			if def != null and is_instance_valid(def) and def.en_pose_barrera:
+				def.iniciar_salto_barrera(0.06 + float(i) * 0.025, 0.42)
+
+	if _accion_tactica_pendiente != "":
+		var accion_act: String = _accion_tactica_pendiente
+		_accion_tactica_pendiente = ""
+		_ejecutando_impacto_tactico = true
+		if camara != null:
+			camara.notificar_impacto_tiro_libre()
+		if ejecutor and is_instance_valid(ejecutor):
+			balon.sacador_autorizado = ejecutor
+			if accion_act == "TAP_PIE" or accion_act == "TAP_HUECO":
+				_ejecutar_pase_motor_real(ejecutor, _destino_tactico_pendiente, accion_act == "TAP_HUECO")
+			else:
+				var dir_tactica: Vector3 = _direccion_apuntado_tactico if _direccion_apuntado_tactico.length_squared() > 0.01 else _base_forward_tl
+				ejecutor.rotation.y = atan2(-dir_tactica.x, -dir_tactica.z)
+				ejecutor._direccion_deseada = dir_tactica
+				ejecutor.direccion_virtual = Vector2(dir_tactica.x, dir_tactica.z)
+				ejecutor.tomar_posesion(balon)
+				balon.global_position = pos_b_exacta
+				if accion_act == "PASE":
+					ejecutor.ejecutar_pase(_potencia_tactica_pendiente, _subtipo_tactico_pendiente)
+				elif accion_act == "HUECO":
+					ejecutor.ejecutar_pase_hueco(_potencia_tactica_pendiente)
+				elif accion_act == "TIRO":
+					ejecutor.ejecutar_tiro(_potencia_tactica_pendiente, _subtipo_tactico_pendiente)
+		_ejecutando_impacto_tactico = false
+		toques_en_jugada = balon.toques_en_jugada
+		return
+
+	if ejecutor and is_instance_valid(ejecutor):
+		ejecutor.soltar_posesion()
 
 	if camara != null:
 		camara.notificar_impacto_tiro_libre()
@@ -1544,63 +1686,99 @@ func _aplicar_impacto_balon_post_carrera() -> void:
 
 	balon.sacador_autorizado = null
 	var cam_activa: Camera3D = camara if camara != null else get_viewport().get_camera_3d()
-	if absf(_comba_pendiente) > 0.04 or _es_cucharita_pendiente:
-		balon.liberar_tiro_libre_swipe(_impulso_pendiente, _comba_pendiente, 0, cam_activa, _es_cucharita_pendiente)
+	if absf(_comba_pendiente) > 0.04 or _es_cucharita_pendiente or _intensidad_folha_pendiente > 0.02:
+		balon.liberar_tiro_libre_swipe(
+			_impulso_pendiente,
+			_comba_pendiente,
+			0,
+			cam_activa,
+			_es_cucharita_pendiente,
+			_intensidad_folha_pendiente,
+			_t_vuelo_estimado_pendiente
+		)
 	else:
 		balon.liberar(_impulso_pendiente, 0, false)
 	toques_en_jugada = balon.toques_en_jugada
-	# `balon.liberar*` emitió `balon_liberado` -> _on_balon_liberado() ya activó LIVE_PLAY (IA real de todos los jugadores)
+
+	# Mantener la cinta de trayectoria y barra brevemente tras el impacto (+0.15s) como en eFootball
+	var tw_trazo: Tween = create_tween()
+	tw_trazo.tween_interval(0.15)
+	tw_trazo.tween_callback(func() -> void:
+		_swipe_puntos.clear()
+		if barra_potencia_swipe:
+			barra_potencia_swipe.visible = false
+		if capa_trazo_swipe:
+			capa_trazo_swipe.queue_redraw()
+			if estado_actual == EstadoEntrenamiento.LIVE_PLAY:
+				capa_trazo_swipe.visible = false
+	)
 
 
 func _on_capa_trazo_swipe_draw() -> void:
-	if capa_trazo_swipe == null or estado_actual != EstadoEntrenamiento.FREE_KICK_SETUP:
+	if capa_trazo_swipe == null:
+		return
+	var mostrar_trazo_live: bool = (estado_actual == EstadoEntrenamiento.LIVE_PLAY and _swipe_puntos.size() >= 2)
+	if estado_actual != EstadoEntrenamiento.FREE_KICK_SETUP and not mostrar_trazo_live:
 		return
 
 	var view_size: Vector2 = get_viewport().get_visible_rect().size
 	var x_divisoria: float = view_size.x * 0.45
 
 	# 1. Línea divisoria sutil de Pantalla Dividida (Izquierda < 45% Paneo | Derecha >= 45% Disparo Swipe)
-	if not _disparo_realizado:
+	if estado_actual == EstadoEntrenamiento.FREE_KICK_SETUP and not _disparo_realizado and not _vista_cenital_alterna:
 		var y_top_div: float = 75.0
-		var y_bot_div: float = view_size.y - 110.0
+		var y_bot_div: float = view_size.y - 54.0
 		var y_cursor: float = y_top_div
 		while y_cursor < y_bot_div:
 			capa_trazo_swipe.draw_line(
 				Vector2(x_divisoria, y_cursor),
 				Vector2(x_divisoria, minf(y_cursor + 8.0, y_bot_div)),
-				Color(0.45, 0.78, 1.0, 0.24),
+				Color(0.45, 0.78, 1.0, 0.22),
 				1.5,
 				true
 			)
 			y_cursor += 18.0
 
+	# 2. Columna vertical cian de apuntado y barra horizontal de potencia bajo el balón (estilo eFootball)
+	if not _vista_cenital_alterna and camara != null and balon != null and is_instance_valid(balon):
+		var pos_b_mundo: Vector3 = balon.global_position
+		if not camara.is_position_behind(pos_b_mundo):
+			var pos_balon_2d: Vector2 = camara.unproject_position(pos_b_mundo)
+
+			if estado_actual == EstadoEntrenamiento.FREE_KICK_SETUP and _swipe_puntos.size() < 2 and not _disparo_realizado:
+				var dir_mira_tl: Vector3 = camara.obtener_direccion_apuntado_tl()
+				var dist_mira_tl: float = clampf((20.0 - pos_b_mundo.x) / maxf(0.2, dir_mira_tl.x), 3.0, 22.0) if dir_mira_tl.x > 0.1 else 10.0
+				var pos_tope_mira: Vector3 = pos_b_mundo + dir_mira_tl * minf(dist_mira_tl, 12.0) + Vector3(0.0, 2.05, 0.0)
+				if not camara.is_position_behind(pos_tope_mira):
+					var pos_tope_2d: Vector2 = camara.unproject_position(pos_tope_mira)
+					capa_trazo_swipe.draw_line(pos_balon_2d, pos_tope_2d, Color(0.18, 0.88, 0.96, 0.20), 20.0, true)
+					capa_trazo_swipe.draw_line(pos_balon_2d, pos_tope_2d, Color(0.45, 0.96, 1.0, 0.55), 2.5, true)
+
+			var ancho_bh: float = 92.0
+			var alto_bh: float = 7.0
+			var rect_bh: Rect2 = Rect2(pos_balon_2d.x - ancho_bh * 0.5, pos_balon_2d.y + 20.0, ancho_bh, alto_bh)
+			capa_trazo_swipe.draw_rect(rect_bh, Color(0.05, 0.08, 0.12, 0.82), true)
+			if _swipe_puntos.size() >= 2:
+				var pot_norm: float = clampf(_potencia_swipe_actual, 0.0, 1.0)
+				var fill_w: float = ancho_bh * pot_norm
+				var col_grad: Color = (
+					Color(0.22, 0.90, 0.35, 0.95).lerp(Color(0.98, 0.85, 0.18, 0.96), pot_norm * 2.0)
+					if pot_norm < 0.5
+					else Color(0.98, 0.85, 0.18, 0.96).lerp(Color(0.98, 0.24, 0.18, 0.98), (pot_norm - 0.5) * 2.0)
+				)
+				capa_trazo_swipe.draw_rect(Rect2(rect_bh.position.x, rect_bh.position.y, fill_w, alto_bh), col_grad, true)
+			capa_trazo_swipe.draw_rect(rect_bh, Color(0.75, 0.92, 1.0, 0.72), false, 1.2)
+
 	if _swipe_puntos.size() < 2:
 		return
 
-	var col_halo: Color = Color(0.18, 0.68, 1.0, 0.38)
-	var col_dot: Color = Color(0.95, 0.98, 1.0, 0.95)
-	var col_punta: Color = Color(1.0, 0.88, 0.25, 1.0)
+	var col_halo: Color = Color(0.16, 0.88, 0.96, 0.44)
+	var col_nucleo: Color = Color(0.72, 0.98, 1.0, 0.92)
+	var col_punta: Color = Color(0.85, 0.99, 1.0, 0.98)
 
-	# 2. Halo translúcido siguiendo la curva del dedo
-	capa_trazo_swipe.draw_polyline(_swipe_puntos, col_halo, 10.0, true)
-
-	# 3. Guía visual de puntos (línea punteada en tiempo real)
-	var dist_acum: float = 0.0
-	var separacion_puntos: float = 14.0
-	capa_trazo_swipe.draw_circle(_swipe_puntos[0], 4.5, col_dot)
-	for i: int in range(1, _swipe_puntos.size()):
-		var a: Vector2 = _swipe_puntos[i - 1]
-		var b: Vector2 = _swipe_puntos[i]
-		var seg_len: float = a.distance_to(b)
-		if seg_len < 0.001:
-			continue
-		var dir_seg: Vector2 = (b - a) / seg_len
-		var d: float = separacion_puntos - dist_acum
-		while d <= seg_len:
-			var pt_dot: Vector2 = a + dir_seg * d
-			capa_trazo_swipe.draw_circle(pt_dot, 3.4, col_dot)
-			d += separacion_puntos
-		dist_acum = fmod(dist_acum + seg_len, separacion_puntos)
+	# 3. Cinta cian translúcida arqueada siguiendo la curva del dedo
+	capa_trazo_swipe.draw_polyline(_swipe_puntos, col_halo, 14.0, true)
+	capa_trazo_swipe.draw_polyline(_swipe_puntos, col_nucleo, 3.2, true)
 
 	# 4. Flecha de dirección y curvatura en la punta del trazo
 	var pt_punta: Vector2 = _swipe_puntos[-1]
@@ -1632,17 +1810,6 @@ func _on_capa_trazo_swipe_draw() -> void:
 			var c_a1: Vector2 = c_tip - dir_flecha_curva * 9.0 + perp_c * 5.5
 			var c_a2: Vector2 = c_tip - dir_flecha_curva * 9.0 - perp_c * 5.5
 			capa_trazo_swipe.draw_colored_polygon(PackedVector2Array([c_tip, c_a1, c_a2]), color_curva)
-
-	# 6. Barra lateral flotante de potencia junto al inicio del trazo
-	var origen_barra: Vector2 = _swipe_puntos[0] + Vector2(26.0, -36.0)
-	var ancho_b: float = 10.0
-	var alto_b: float = 72.0
-	var rect_bg: Rect2 = Rect2(origen_barra.x, origen_barra.y, ancho_b, alto_b)
-	capa_trazo_swipe.draw_rect(rect_bg, Color(0.05, 0.08, 0.14, 0.82), true)
-	var fill_h: float = alto_b * clampf(_potencia_swipe_actual, 0.0, 1.0)
-	var col_pot: Color = Color(0.2, 0.92, 0.45, 0.95).lerp(Color(1.0, 0.28, 0.2, 0.98), clampf(_potencia_swipe_actual, 0.0, 1.0))
-	capa_trazo_swipe.draw_rect(Rect2(origen_barra.x, origen_barra.y + (alto_b - fill_h), ancho_b, fill_h), col_pot, true)
-	capa_trazo_swipe.draw_rect(rect_bg, Color(0.75, 0.9, 1.0, 0.8), false, 1.5)
 
 
 # ==============================================================================
@@ -1687,7 +1854,7 @@ func _on_timer_saque_4s_timeout() -> void:
 
 
 func _on_cambiar_vista_pressed() -> void:
-	if estado_actual != EstadoEntrenamiento.FREE_KICK_SETUP or _disparo_realizado or _en_secuencia_carrera_tl or camara == null:
+	if estado_actual != EstadoEntrenamiento.FREE_KICK_SETUP or _disparo_realizado or _en_secuencia_carrera_tl or _en_pausa_post_swipe_tl or camara == null:
 		return
 	_aplicar_modo_vista_tactica_o_tiro(not _vista_cenital_alterna, false)
 
@@ -1706,7 +1873,7 @@ func _aplicar_modo_vista_tactica_o_tiro(es_tactica: bool, inmediato: bool = fals
 			if inmediato:
 				camara.regresar_a_broadcast(0.0)
 			else:
-				camara.regresar_a_broadcast(0.65)
+				camara.regresar_a_broadcast(0.20)
 		if capa_trazo_swipe:
 			capa_trazo_swipe.visible = false
 			capa_trazo_swipe.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1716,7 +1883,7 @@ func _aplicar_modo_vista_tactica_o_tiro(es_tactica: bool, inmediato: bool = fals
 		if touch_controls:
 			touch_controls.visible = true
 			touch_controls.set_process_input(true)
-			touch_controls.mouse_filter = Control.MOUSE_FILTER_PASS
+			touch_controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_transferir_control_a(_obtener_ejecutor())
 		if label_guia_swipe:
 			label_guia_swipe.visible = true
@@ -1735,7 +1902,7 @@ func _aplicar_modo_vista_tactica_o_tiro(es_tactica: bool, inmediato: bool = fals
 				balon.global_position,
 				Vector3(20.0, 0.0, 0.0),
 				distancia_barrera,
-				0.90,
+				0.0,
 				_base_forward_tl,
 				inmediato
 			)
@@ -1797,7 +1964,7 @@ func _on_mano_en_barrera(defensor: Jugador3D, _posicion: Vector3, es_penal: bool
 
 
 func _on_elegir_lanzador_pressed() -> void:
-	if estado_actual != EstadoEntrenamiento.FREE_KICK_SETUP or _disparo_realizado or _en_secuencia_carrera_tl:
+	if estado_actual != EstadoEntrenamiento.FREE_KICK_SETUP or _disparo_realizado or _en_secuencia_carrera_tl or _en_pausa_post_swipe_tl:
 		return
 
 	var candidatos: Array[Jugador3D] = []
@@ -1831,6 +1998,8 @@ func _on_elegir_lanzador_pressed() -> void:
 		actual.es_opcion_de_pase = true
 
 		_jugador_activo_actual = nuevo_lanzador
+		if camara != null and not _vista_cenital_alterna:
+			camara._sincronizar_etiquetas_ots_jugadores(true)
 
 	_mostrar_banner_resultado("EJECUTOR: #%d %s" % [
 		_jugador_activo_actual.dorsal if _jugador_activo_actual else 10,
@@ -1839,7 +2008,7 @@ func _on_elegir_lanzador_pressed() -> void:
 
 
 func _on_cambio_posicion_pressed() -> void:
-	if estado_actual == EstadoEntrenamiento.TRANSICION_FADE or _en_secuencia_carrera_tl:
+	if estado_actual == EstadoEntrenamiento.TRANSICION_FADE or _en_secuencia_carrera_tl or _en_pausa_post_swipe_tl:
 		return
 	_entrar_estado_seleccion_posicion(true)
 
@@ -1865,7 +2034,7 @@ func _physics_process(delta: float) -> void:
 ## Mantiene barrera y lanzador en su sitio hasta el golpeo; compañeros y arquero usan la IA real del partido.
 func _procesar_setup_tiro_libre(delta: float) -> void:
 	# Actualizar cuenta regresiva visual de 4 segundos solo si no es entrenamiento y el temporizador está activo
-	if not es_entrenamiento_activo() and not _disparo_realizado and not _en_secuencia_carrera_tl and timer_saque_4s != null and not timer_saque_4s.is_stopped():
+	if not es_entrenamiento_activo() and not _disparo_realizado and not _en_secuencia_carrera_tl and not _en_pausa_post_swipe_tl and timer_saque_4s != null and not timer_saque_4s.is_stopped():
 		_actualizar_hud_cuenta_4s(timer_saque_4s.time_left, true)
 
 	# Mantener fija la barrera en su sitio ÚNICAMENTE durante la fase previa de saque
@@ -1877,7 +2046,7 @@ func _procesar_setup_tiro_libre(delta: float) -> void:
 				def.velocity = Vector3.ZERO
 
 	# Fijación del lanzador y orientación por vector en modo preparación de tiro libre
-	if not _disparo_realizado and not _en_secuencia_carrera_tl:
+	if not _disparo_realizado and not _en_secuencia_carrera_tl and not _en_pausa_post_swipe_tl:
 		var pateador: Jugador3D = _jugador_activo_actual if _jugador_activo_actual != null else lanzador
 		if pateador and is_instance_valid(pateador):
 			pateador.global_position = _pos_fija_lanzador
@@ -1904,23 +2073,24 @@ func _procesar_setup_tiro_libre(delta: float) -> void:
 				pateador._direccion_deseada = _direccion_apuntado_tactico
 				pateador.direccion_virtual = Vector2(_direccion_apuntado_tactico.x, _direccion_apuntado_tactico.z)
 			else:
-				# En Vista Trasera OTS / Disparo: Bloqueo estricto del lanzador encarando al arco rival (dir_to_goal)
-				# Ignorando cualquier entrada de joystick o rotación táctil para que NUNCA encare a la cámara
-				var dir_to_goal: Vector3 = (Vector3(20.0, 0.0, 0.0) - balon.global_position).normalized() if balon != null else Vector3(1.0, 0.0, 0.0)
-				dir_to_goal.y = 0.0
-				dir_to_goal = dir_to_goal.normalized()
-				var angulo_arco: float = atan2(-dir_to_goal.x, -dir_to_goal.z)
-				pateador.rotation.y = angulo_arco
+				# En Vista Trasera OTS / Disparo: Mantener al lanzador perfilado en diagonal (~35°) según el paneo actual
+				var dir_ots_cam: Vector3 = camara.obtener_direccion_apuntado_tl() if (camara != null) else (Vector3(20.0, 0.0, 0.0) - balon.global_position).normalized()
+				dir_ots_cam.y = 0.0
+				dir_ots_cam = dir_ots_cam.normalized() if dir_ots_cam.length_squared() > 0.01 else Vector3(1.0, 0.0, 0.0)
+				var vec_der_ots: Vector3 = Vector3(-dir_ots_cam.z, 0.0, dir_ots_cam.x).normalized()
+				var dir_perfil_ots: Vector3 = (dir_ots_cam * 0.84 + vec_der_ots * 0.34).normalized()
+				var angulo_perfil: float = atan2(-dir_perfil_ots.x, -dir_perfil_ots.z)
+				pateador.rotation.y = angulo_perfil
 				pateador.rotation.x = 0.0
 				pateador.rotation.z = 0.0
-				if (-pateador.global_transform.basis.z).dot(dir_to_goal) < 0.5:
+				if (-pateador.global_transform.basis.z).dot(dir_perfil_ots) < 0.5:
 					pateador.rotation.y += PI
-				pateador._direccion_deseada = dir_to_goal
+				pateador._direccion_deseada = dir_ots_cam
 				pateador.direccion_virtual = Vector2.ZERO
 		
 		# 3. Actualizar indicador visual de puntería (flecha en el suelo en la posición del balón)
 		if _indicador_cono_pase and is_instance_valid(_indicador_cono_pase) and balon:
-			var mostrar_indicador: bool = (_vista_cenital_alterna and not _disparo_realizado and not _en_secuencia_carrera_tl)
+			var mostrar_indicador: bool = (_vista_cenital_alterna and not _disparo_realizado and not _en_secuencia_carrera_tl and not _en_pausa_post_swipe_tl)
 			_indicador_cono_pase.visible = mostrar_indicador
 			if mostrar_indicador:
 				_indicador_cono_pase.global_position = Vector3(balon.global_position.x, 0.02, balon.global_position.z)
@@ -1938,6 +2108,23 @@ func _procesar_setup_tiro_libre(delta: float) -> void:
 					_mat_cono_pase.albedo_color = Color(0.25, 0.95, 0.45, 0.92) if alineado else Color(0.2, 0.85, 1.0, 0.85)
 	elif _indicador_cono_pase and is_instance_valid(_indicador_cono_pase):
 		_indicador_cono_pase.visible = false
+
+	if not _vista_cenital_alterna and capa_trazo_swipe != null and capa_trazo_swipe.visible:
+		capa_trazo_swipe.queue_redraw()
+
+	if _en_pausa_post_swipe_tl:
+		_tiempo_pausa_post_swipe_tl += delta
+		var ejecutor_pausa: Jugador3D = _obtener_ejecutor()
+		if ejecutor_pausa and is_instance_valid(ejecutor_pausa) and ejecutor_pausa.visual != null:
+			ejecutor_pausa.visual.rotation.x = lerpf(ejecutor_pausa.visual.rotation.x, -0.14, clampf(delta * 12.0, 0.0, 1.0))
+		if _tiempo_pausa_post_swipe_tl >= _duracion_pausa_post_swipe_tl:
+			_en_pausa_post_swipe_tl = false
+			_en_secuencia_carrera_tl = true
+			_tiempo_carrera_tl = 0.0
+			if ejecutor_pausa and is_instance_valid(ejecutor_pausa):
+				ejecutor_pausa._en_carrera_tiro_libre = true
+				ejecutor_pausa._fase_carrera = 0.0
+		return
 
 	if _en_secuencia_carrera_tl:
 		_procesar_secuencia_carrera_tl(delta)
@@ -1968,7 +2155,7 @@ func _iniciar_live_play(motivo: String) -> void:
 	_buscando_rebote = false
 	_capturando_swipe = false
 	_pan_touch_id = -1
-	_swipe_puntos.clear()
+	var tiene_trazo_activo: bool = (_swipe_puntos.size() >= 2)
 	_pos_origen_golpeo = balon.global_position if balon != null else _pos_ejecucion_efectiva
 
 	if timer_saque_4s:
@@ -1976,6 +2163,8 @@ func _iniciar_live_play(motivo: String) -> void:
 	_actualizar_hud_cuenta_4s(0.0, false)
 	if _indicador_cono_pase:
 		_indicador_cono_pase.visible = false
+	if contenedor_botones_aux:
+		contenedor_botones_aux.visible = false
 
 	# Barrera: sigue activa una ventana corta para poder bloquear el disparo; luego usa la IA defensiva normal
 	_barrera_en_ventana = false
@@ -1986,7 +2175,7 @@ func _iniciar_live_play(motivo: String) -> void:
 	if not _barrera_en_ventana:
 		_liberar_barrera_a_ia()
 
-	# Lanzador: breve cooldown de golpeo (0.25 s) y vuelve a ser un jugador controlable más del partido
+	# Lanzador: ventana de 2 pasos de desaceleración post-impacto (0.45 s) y vuelve a ser jugador controlable
 	var kicker: Jugador3D = _obtener_ejecutor()
 	if kicker != null:
 		_kicker_en_cooldown = kicker
@@ -2000,20 +2189,21 @@ func _iniciar_live_play(motivo: String) -> void:
 		local.set_congelado(false)
 		local.set_physics_process(true)
 
-	# Cámara: tras un tiro OTS sigue el vuelo del balón un instante y luego pasa a la cámara de transmisión
+	# Cámara: tras un tiro OTS sigue el vuelo del balón hasta el arco y luego corta ágilmente a transmisión
 	_regresar_camara_pendiente = (not _vista_cenital_alterna) and camara != null
 	_t_regreso_camara = REGRESO_CAMARA_TRAS_TIRO_S
 
 	if capa_trazo_swipe:
-		capa_trazo_swipe.visible = false
 		capa_trazo_swipe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if not tiene_trazo_activo:
+			capa_trazo_swipe.visible = false
 		capa_trazo_swipe.queue_redraw()
-	if barra_potencia_swipe:
+	if barra_potencia_swipe and not tiene_trazo_activo:
 		barra_potencia_swipe.visible = false
 	if touch_controls:
 		touch_controls.visible = true
 		touch_controls.set_process_input(true)
-		touch_controls.mouse_filter = Control.MOUSE_FILTER_PASS
+		touch_controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if label_guia_swipe:
 		label_guia_swipe.visible = true
 		label_guia_swipe.text = "¡JUEGO EN VIVO! DISPUTA EL REBOTE Y CONTINÚA LA JUGADA"
@@ -2057,13 +2247,12 @@ func _obtener_jugador_activo_motor() -> Jugador3D:
 	return null
 
 
-## Marca un rebote/desvío: el cursor buscará al local más cercano al balón y la cámara vuelve a transmisión
+## Marca un rebote/desvío: el cursor buscará al local más cercano al balón y acorta suavemente el regreso a transmisión
 func _registrar_rebote() -> void:
 	_buscando_rebote = true
 	_t_reevaluar_cursor = 0.0
-	if _regresar_camara_pendiente and camara != null:
-		_regresar_camara_pendiente = false
-		camara.regresar_a_broadcast(0.6)
+	if _regresar_camara_pendiente:
+		_t_regreso_camara = minf(_t_regreso_camara, 0.42)
 
 
 # ==============================================================================
@@ -2085,7 +2274,7 @@ func _procesar_live_play(delta: float) -> void:
 		_t_regreso_camara -= delta
 		if _t_regreso_camara <= 0.0:
 			_regresar_camara_pendiente = false
-			camara.regresar_a_broadcast(0.75)
+			camara.regresar_a_broadcast(0.26)
 
 	# Condiciones terminales 2: el balón sale por línea de banda o de fondo
 	if absf(pos_b.x) >= 20.05:
@@ -2129,28 +2318,48 @@ func _procesar_live_play(delta: float) -> void:
 		_tiempo_sin_movimiento_balon = 0.0
 
 
-## Tras el golpeo el ejecutor espera 0.25 s anclado y luego queda libre como cualquier jugador del partido
+## Tras el golpeo el ejecutor realiza 2 pasos naturales de desaceleración hacia adelante (0.45 s) y luego queda libre
 func _actualizar_cooldown_golpeo(delta: float) -> void:
 	if _kicker_en_cooldown == null:
 		return
 	_t_cooldown_golpeo -= delta
 	if _t_cooldown_golpeo > 0.0:
+		if is_instance_valid(_kicker_en_cooldown):
+			var factor_freno: float = clampf(_t_cooldown_golpeo / COOLDOWN_GOLPEO_LANZADOR, 0.0, 1.0)
+			var pos_ft: Vector3 = _kicker_en_cooldown.global_position + _vel_follow_through_tl * factor_freno * delta
+			pos_ft.y = 0.0
+			_kicker_en_cooldown._en_carrera_tiro_libre = (factor_freno > 0.35)
+			_kicker_en_cooldown._pos_anclaje_saque = pos_ft
+			_kicker_en_cooldown.global_position = pos_ft
 		return
 	var kicker: Jugador3D = _kicker_en_cooldown
 	_kicker_en_cooldown = null
+	_vel_follow_through_tl = Vector3.ZERO
 	if is_instance_valid(kicker):
 		kicker._en_carrera_tiro_libre = false
 		kicker.fijar_en_saque(false)
 		kicker.set_congelado(false)
 
 
-## La barrera mantiene sus hitboxes de bloqueo mientras el balón la atraviesa; después rompe filas
+## Mantiene activa la barrera durante su ventana de bloqueo y la libera
+## cuando el tiempo expira o el balón ya ha superado la zona de barrera.
 func _actualizar_ventana_barrera(delta: float, pos_b: Vector3) -> void:
 	if not _barrera_en_ventana:
 		return
-	_t_ventana_barrera -= delta
-	var recorrido: float = Vector2(pos_b.x - _pos_origen_golpeo.x, pos_b.z - _pos_origen_golpeo.z).length()
-	if _t_ventana_barrera <= 0.0 or recorrido > distancia_barrera + 1.2:
+
+	_t_ventana_barrera = maxf(0.0, _t_ventana_barrera - delta)
+
+	var desplazamiento_xz: Vector2 = Vector2(
+		pos_b.x - _pos_origen_golpeo.x,
+		pos_b.z - _pos_origen_golpeo.z
+	)
+	var recorrido_xz: float = desplazamiento_xz.length()
+	var distancia_liberacion: float = maxf(0.0, distancia_barrera) + 1.2
+
+	var tiempo_expirado: bool = _t_ventana_barrera <= 0.0
+	var balon_supero_barrera: bool = recorrido_xz > distancia_liberacion
+
+	if tiempo_expirado or balon_supero_barrera:
 		_liberar_barrera_a_ia()
 
 
@@ -2253,6 +2462,10 @@ func _iniciar_ciclo_fin_jugada(motivo: String) -> void:
 		_indicador_cono_pase.visible = false
 	if touch_controls:
 		touch_controls.visible = false
+		touch_controls.set_process_input(false)
+		touch_controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if touch_controls.has_method("_soltar_joystick"):
+			touch_controls._soltar_joystick()
 	if companero_banda and is_instance_valid(companero_banda):
 		companero_banda.detener_carrera_espacio()
 	if companero_frontal and is_instance_valid(companero_frontal):
