@@ -7,7 +7,19 @@ extends Node3D
 
 signal gol_detectado(balon: Balon3D)
 
+const ANCHO_INTERIOR_ARCO: float = 3.00
+const SEMIANCHO_INTERIOR_ARCO: float = 1.50
+const ALTO_INTERIOR_ARCO: float = 2.00
+const GROSOR_POSTE: float = 0.08
+const Z_CENTRO_POSTE: float = 1.54
+const Y_CENTRO_TRAVESANO: float = 2.04
+const TOLERANCIA_Z_GOL: float = 1.52
+const TOLERANCIA_Y_GOL: float = 2.02
+
 @export var es_porteria_derecha: bool = true
+
+static func esta_dentro_marco_gol(pos_y: float, pos_z: float) -> bool:
+	return absf(pos_z) <= TOLERANCIA_Z_GOL and pos_y <= TOLERANCIA_Y_GOL and pos_y >= -0.05
 
 @onready var marco_postes: StaticBody3D = $MarcoPostes as StaticBody3D
 @onready var red_colision: StaticBody3D = $RedColision as StaticBody3D

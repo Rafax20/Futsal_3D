@@ -88,7 +88,7 @@ func _physics_process(_delta: float) -> void:
 		if balon.es_gol_valido_posicional(es_derecho):
 			_on_balon_gol_detectado(es_derecho)
 			return
-		var dentro_marco: bool = (abs(pos.z) <= 1.82 and pos.y <= 2.15 and pos.y >= -0.05)
+		var dentro_marco: bool = Porteria3D.esta_dentro_marco_gol(pos.y, pos.z)
 		if not dentro_marco:
 			balon.esta_fuera_de_juego = true
 			_procesar_saque_fondo(pos)

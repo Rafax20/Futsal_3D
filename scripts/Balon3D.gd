@@ -180,7 +180,7 @@ func _physics_process(delta: float) -> void:
 				return
 
 		if not esta_fuera_de_juego and not _gol_ya_notificado and absf(pos_inicio_step.x) < 20.05 and absf(global_position.x) >= 20.05:
-			var dentro_marco: bool = (absf(global_position.z) <= 1.82 and global_position.y <= 2.15 and global_position.y >= -0.05)
+			var dentro_marco: bool = Porteria3D.esta_dentro_marco_gol(global_position.y, global_position.z)
 			if not dentro_marco:
 				linea_fondo_cruzada_fuera.emit(global_position, global_position.x > 0.0)
 	
@@ -915,7 +915,7 @@ func _evaluar_cruce_plano_meta(pos_ant: Vector3, _vel_ant: Vector3, pos_act: Vec
 		var t: float = clampf((20.00 - pos_ant.x) / dx, 0.0, 1.0) if absf(dx) > 0.0001 else 0.5
 		var y_cruce: float = lerpf(pos_ant.y, pos_act.y, t)
 		var z_cruce: float = lerpf(pos_ant.z, pos_act.z, t)
-		if absf(z_cruce) <= 1.80 and y_cruce <= 2.12 and y_cruce >= -0.05:
+		if Porteria3D.esta_dentro_marco_gol(y_cruce, z_cruce):
 			return 0
 
 	# ARCO IZQUIERDO (X = -20.0, gol de VISITANTE)
@@ -924,7 +924,7 @@ func _evaluar_cruce_plano_meta(pos_ant: Vector3, _vel_ant: Vector3, pos_act: Vec
 		var t_izq: float = clampf((-20.00 - pos_ant.x) / dx_izq, 0.0, 1.0) if absf(dx_izq) > 0.0001 else 0.5
 		var y_cruce_izq: float = lerpf(pos_ant.y, pos_act.y, t_izq)
 		var z_cruce_izq: float = lerpf(pos_ant.z, pos_act.z, t_izq)
-		if absf(z_cruce_izq) <= 1.80 and y_cruce_izq <= 2.12 and y_cruce_izq >= -0.05:
+		if Porteria3D.esta_dentro_marco_gol(y_cruce_izq, z_cruce_izq):
 			return 1
 
 	return -1
@@ -947,10 +947,10 @@ func es_gol_valido_posicional(es_arco_derecho: bool) -> bool:
 			var t: float = clampf((20.00 - pos_ant.x) / dx, 0.0, 1.0) if absf(dx) > 0.0001 else 0.5
 			var y_cruce: float = lerpf(pos_ant.y, pos.y, t)
 			var z_cruce: float = lerpf(pos_ant.z, pos.z, t)
-			if absf(z_cruce) <= 1.80 and y_cruce <= 2.12 and y_cruce >= -0.05:
+			if Porteria3D.esta_dentro_marco_gol(y_cruce, z_cruce):
 				_amortiguar_en_red()
 				return true
-		if pos.x >= 20.00 and absf(pos.z) <= 1.80 and pos.y <= 2.12 and pos.y >= -0.05:
+		if pos.x >= 20.00 and Porteria3D.esta_dentro_marco_gol(pos.y, pos.z):
 			_amortiguar_en_red()
 			return true
 	else:
@@ -959,10 +959,10 @@ func es_gol_valido_posicional(es_arco_derecho: bool) -> bool:
 			var t: float = clampf((-20.00 - pos_ant.x) / dx, 0.0, 1.0) if absf(dx) > 0.0001 else 0.5
 			var y_cruce: float = lerpf(pos_ant.y, pos.y, t)
 			var z_cruce: float = lerpf(pos_ant.z, pos.z, t)
-			if absf(z_cruce) <= 1.80 and y_cruce <= 2.12 and y_cruce >= -0.05:
+			if Porteria3D.esta_dentro_marco_gol(y_cruce, z_cruce):
 				_amortiguar_en_red()
 				return true
-		if pos.x <= -20.00 and absf(pos.z) <= 1.80 and pos.y <= 2.12 and pos.y >= -0.05:
+		if pos.x <= -20.00 and Porteria3D.esta_dentro_marco_gol(pos.y, pos.z):
 			_amortiguar_en_red()
 			return true
 			

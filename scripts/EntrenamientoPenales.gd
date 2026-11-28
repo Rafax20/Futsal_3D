@@ -663,7 +663,7 @@ func _procesar_post_impacto(delta: float) -> void:
 	var x_meta: float = _pos_centro_arco.x
 	var cruzo_arco_obj: bool = ((x_meta > 0.0 and pos_b.x >= 20.02) or (x_meta < 0.0 and pos_b.x <= -20.02))
 	if cruzo_arco_obj:
-		if absf(pos_b.z) <= 1.54 and pos_b.y <= 2.04 and pos_b.y >= -0.05:
+		if balon.es_gol_valido_posicional(x_meta > 0.0) or Porteria3D.esta_dentro_marco_gol(pos_b.y, pos_b.z):
 			_resolver_resultado(true, "¡GOLAZO DE PENAL!" if _rol_actual == RolPenal.PATEADOR else "¡GOL RIVAL!", Color(0.25, 1.0, 0.55) if _rol_actual == RolPenal.PATEADOR else Color(1.0, 0.42, 0.35), 1.32)
 			return
 		else:

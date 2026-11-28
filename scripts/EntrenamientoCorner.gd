@@ -1047,7 +1047,7 @@ func _procesar_live_play(delta: float) -> void:
 	var vel_lineal: float = balon.linear_velocity.length()
 
 	if absf(pos_b.x) >= 20.05:
-		var dentro_marco: bool = (absf(pos_b.z) <= 1.52 and pos_b.y <= 2.02 and pos_b.y >= -0.05)
+		var dentro_marco: bool = Porteria3D.esta_dentro_marco_gol(pos_b.y, pos_b.z)
 		if not dentro_marco:
 			balon.esta_fuera_de_juego = true
 			_iniciar_ciclo_fin_jugada("¡FUERA! NUEVO CÓRNER")
