@@ -88,8 +88,8 @@ var area_brazos_manos: Area3D = null
 @export var es_controlado: bool = false:
 	set(valor):
 		es_controlado = valor
-		if is_node_ready() and indicador_control:
-			indicador_control.visible = valor or es_opcion_de_pase
+		if is_node_ready():
+			_actualizar_indicador_control_visual()
 
 @export_group("Atributos de Campo Estilo FC Mobile (40-99)")
 @export_range(40, 99, 1) var ovr: int = 80
@@ -210,6 +210,9 @@ const SHADER_JUGADOR_MIDPOLY: Shader = preload("res://shaders/jugador_midpoly.gd
 static var _pool_materiales_atlas: Dictionary = {}
 static var _textura_glb_albedo_cache: Texture2D = null
 static var _textura_glb_normal_cache: Texture2D = null
+static var _mat_anillo_trote: StandardMaterial3D = null
+static var _mat_anillo_sprint: StandardMaterial3D = null
+static var _mat_anillo_opcion: StandardMaterial3D = null
 
 # Referencias a nodos hijos y rig articulado Mid-Poly (Jugador_Futsal.glb)
 @onready var collision_shape_jugador: CollisionShape3D = get_node_or_null("CollisionShape3D") as CollisionShape3D
@@ -426,6 +429,12 @@ var sprint_activo: bool = false
 var _sprint_tactil_mantenido: bool = false
 var _presion_sprint_defensivo: bool = false
 
+# Buffer de acción al primer toque (pre-carga mientras viaja el pase estilo eFootball)
+var _buffer_accion_primer_toque: String = ""
+var _buffer_potencia_primer_toque: float = 0.0
+var _buffer_subtipo_primer_toque: int = 0
+var _t_expiracion_buffer_toque: float = 0.0
+
 
 func _ready() -> void:
 	if name.begins_with("Vis_"):
@@ -435,8 +444,7 @@ func _ready() -> void:
 	
 	_posicion_tactica_inicial = global_position
 	
-	if indicador_control:
-		indicador_control.visible = es_controlado
+	_actualizar_indicador_control_visual()
 	
 	_inicializar_flecha_guia_pase()
 	_inicializar_nodos_modelo_glb()
@@ -470,6 +478,41 @@ func _inicializar_flecha_guia_pase() -> void:
 	if punta_flecha_mesh:
 		punta_flecha_mesh.material_override = _mat_flecha_guia
 	flecha_guia_pase.visible = es_controlado
+
+
+func _asegurar_materiales_anillo() -> void:
+	if _mat_anillo_trote == null:
+		_mat_anillo_trote = StandardMaterial3D.new()
+		_mat_anillo_trote.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_mat_anillo_trote.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_mat_anillo_trote.albedo_color = Color(0.96, 0.98, 1.0, 0.78)
+	if _mat_anillo_sprint == null:
+		_mat_anillo_sprint = StandardMaterial3D.new()
+		_mat_anillo_sprint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_mat_anillo_sprint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_mat_anillo_sprint.albedo_color = Color(0.04, 0.94, 0.82, 0.94)
+	if _mat_anillo_opcion == null:
+		_mat_anillo_opcion = StandardMaterial3D.new()
+		_mat_anillo_opcion.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_mat_anillo_opcion.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_mat_anillo_opcion.albedo_color = Color(0.24, 0.92, 0.62, 0.42)
+
+
+## Actualiza color y escala del anillo bajo los pies según estado (blanco trote / cian sprint / menta apoyo)
+func _actualizar_indicador_control_visual() -> void:
+	if indicador_control == null:
+		return
+	_asegurar_materiales_anillo()
+	var debe_verse: bool = (es_controlado or es_opcion_de_pase) and not _en_entrada and not esta_expulsado
+	indicador_control.visible = debe_verse
+	if not debe_verse:
+		return
+	if es_controlado:
+		indicador_control.material_override = _mat_anillo_sprint if sprint_activo else _mat_anillo_trote
+		indicador_control.scale = Vector3(1.06, 1.0, 1.06) if sprint_activo else Vector3.ONE
+	else:
+		indicador_control.material_override = _mat_anillo_opcion
+		indicador_control.scale = Vector3(0.92, 1.0, 0.92)
 
 
 ## Descubre e inicializa las mallas (`Ch38_*`), texturas embebidas y huesos del modelo importado `Jugador_Futsal.glb`
@@ -1588,18 +1631,19 @@ func _actualizar_estado() -> void:
 		if _esperando_recepcion_pase:
 			_esperando_recepcion_pase = false
 	
-	if indicador_control:
-		indicador_control.visible = es_controlado or es_opcion_de_pase
+	_actualizar_indicador_control_visual()
 	
 	# El arquero NUNCA debe quedar controlado por el usuario si no tiene el balón
 	if posicion_tactica == "PORTERO" and es_controlado and not tiene_posesion:
 		cambiar_a_mas_cercano_al_balon(false)
 	
 	if _en_entrada:
+		_limpiar_buffer_primer_toque()
 		_estado = EstadoJugador.ENTRADA
 		return
 	
 	if _congelado:
+		_limpiar_buffer_primer_toque()
 		_estado = EstadoJugador.PAUSA
 		return
 	
@@ -1643,6 +1687,7 @@ func _actualizar_estado() -> void:
 			rival_portador = p
 	
 	if rival_portador != null:
+		_limpiar_buffer_primer_toque()
 		var d_rival: float = global_position.distance_to(rival_portador.global_position)
 		if d_rival <= radio_contencion:
 			_estado = EstadoJugador.CONTENIENDO
@@ -1674,6 +1719,12 @@ func _physics_process(delta: float) -> void:
 			es_opcion_de_pase = false
 	if _cooldown_falta_contacto > 0.0:
 		_cooldown_falta_contacto -= delta
+	if _t_expiracion_buffer_toque > 0.0:
+		_t_expiracion_buffer_toque -= delta
+		if _t_expiracion_buffer_toque <= 0.0 or not es_controlado:
+			_limpiar_buffer_primer_toque()
+	elif _buffer_accion_primer_toque != "":
+		_limpiar_buffer_primer_toque()
 	
 	_actualizar_estado()
 	
@@ -1841,7 +1892,7 @@ func _actualizar_flecha_guia_pase(delta: float) -> void:
 		)
 		flecha_guia_pase.scale = flecha_guia_pase.scale.lerp(Vector3(1.15, 1.0, 1.26), clampf(14.0 * delta, 0.0, 1.0))
 		if _mat_flecha_guia != null:
-			_mat_flecha_guia.albedo_color = Color(0.22, 1.0, 0.56, 0.90)
+			_mat_flecha_guia.albedo_color = Color(0.24, 0.95, 0.64, 0.86)
 	else:
 		var angulo_joy: float = atan2(-dir_apuntado.x, -dir_apuntado.z)
 		flecha_guia_pase.global_rotation = Vector3(
@@ -1851,7 +1902,7 @@ func _actualizar_flecha_guia_pase(delta: float) -> void:
 		)
 		flecha_guia_pase.scale = flecha_guia_pase.scale.lerp(Vector3(1.0, 1.0, 1.0), clampf(14.0 * delta, 0.0, 1.0))
 		if _mat_flecha_guia != null:
-			_mat_flecha_guia.albedo_color = Color(0.35, 0.88, 1.0, 0.58)
+			_mat_flecha_guia.albedo_color = Color(0.06, 0.94, 0.84, 0.72) if sprint_activo else Color(0.94, 0.97, 1.0, 0.58)
 
 
 ## Desplaza al jugador trotando desde el banquillo hacia su posición inicial durante el estado ENTRADA
@@ -1984,6 +2035,24 @@ func tomar_posesion(balon: Balon3D) -> void:
 		_asignar_control_a_este_jugador()
 	elif equipo == Equipo.VISITANTE and posicion_tactica == "PORTERO":
 		_cooldown_decision_ia = 0.65
+	
+	# Consumir acción pre-cargada al primer toque mientras el balón viajaba hacia este receptor
+	if tiene_buffer_primer_toque() and posicion_tactica != "PORTERO":
+		var acc_buf: String = _buffer_accion_primer_toque
+		var pot_buf: float = _buffer_potencia_primer_toque
+		var sub_buf: int = _buffer_subtipo_primer_toque
+		_limpiar_buffer_primer_toque()
+		var dir_joy_actual: Vector3 = _obtener_input_direccion_usuario()
+		if dir_joy_actual.length_squared() > 0.01:
+			_direccion_deseada = dir_joy_actual
+			rotation.y = atan2(-dir_joy_actual.x, -dir_joy_actual.z)
+		if acc_buf == "PASE":
+			ejecutar_pase(pot_buf, sub_buf)
+		elif acc_buf == "HUECO":
+			ejecutar_pase_hueco(pot_buf)
+		elif acc_buf == "TIRO":
+			ejecutar_tiro(pot_buf, sub_buf)
+		return
 
 
 ## El portero atrapa con las manos (ESTADO_PORTERO_MANOS):
@@ -2041,8 +2110,8 @@ func _asignar_control_a_este_jugador() -> void:
 			j_act._sprint_tactil_mantenido = false
 			j_act.sprint_activo = false
 			j_act.es_controlado = false
-			if j_act.indicador_control:
-				j_act.indicador_control.visible = false
+			j_act._limpiar_buffer_primer_toque()
+			j_act._actualizar_indicador_control_visual()
 			j_act.remove_from_group("jugador_activo")
 	
 	es_controlado = true
@@ -2051,8 +2120,7 @@ func _asignar_control_a_este_jugador() -> void:
 	sprint_activo = sprint_heredado
 	if not is_in_group("jugador_activo"):
 		add_to_group("jugador_activo")
-	if indicador_control:
-		indicador_control.visible = true
+	_actualizar_indicador_control_visual()
 	
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam and "ruta_jugador_activo" in cam:
@@ -2118,7 +2186,18 @@ func _gestionar_conduccion_y_robos(delta: float) -> void:
 		pos_manos.z = clampf(pos_manos.z, -2.15, 2.15)
 		_balon_referencia.conducir_hacia(pos_manos, delta, 99.0, self)
 	elif not _en_posicion_saque:
-		var pos_destino: Vector3 = punto_conduccion.global_position if punto_conduccion else global_position - global_transform.basis.z * 0.62
+		var rapidez_plana: float = Vector2(velocity.x, velocity.z).length()
+		var cerca_borde: bool = (absf(global_position.x) > 18.4 or absf(global_position.z) > 8.6)
+		var dist_adelanto: float = 0.55 if cerca_borde else (0.90 if (sprint_activo and rapidez_plana > 4.4) else 0.58)
+		var frente_plano: Vector3 = -global_transform.basis.z
+		frente_plano.y = 0.0
+		if frente_plano.length_squared() > 0.001:
+			frente_plano = frente_plano.normalized()
+		else:
+			frente_plano = Vector3(1.0 if equipo == Equipo.LOCAL else -1.0, 0.0, 0.0)
+		var pos_destino: Vector3 = global_position + frente_plano * dist_adelanto + Vector3(0.0, 0.25, 0.0)
+		pos_destino.x = clampf(pos_destino.x, -19.65, 19.65)
+		pos_destino.z = clampf(pos_destino.z, -9.65, 9.65)
 		_balon_referencia.conducir_hacia(pos_destino, delta, control_balon, self)
 
 
@@ -2211,6 +2290,144 @@ func _procesar_input_jugador() -> void:
 # ACCIONES CONTEXTUALES Y GESTOS SWIPE / FLICK (FC MOBILE / EFOOTBALL)
 # ==============================================================================
 
+## Retorna true si un pase o envío propio viaja actualmente hacia este jugador controlado
+func esta_recibiendo_pase_propio() -> bool:
+	if tiene_posesion or posicion_tactica == "PORTERO":
+		return false
+	var balon: Balon3D = _obtener_balon_juego()
+	if balon == null or not is_instance_valid(balon):
+		return false
+	if balon.esta_siendo_conducido() or balon.esta_fuera_de_juego:
+		return false
+	if balon.ultimo_toque_equipo != int(equipo):
+		return false
+	if balon.linear_velocity.length() < 1.05:
+		return false
+	return (balon.receptor_destino == self) or _esperando_recepcion_pase or _corriendo_al_espacio
+
+
+func tiene_buffer_primer_toque() -> bool:
+	return _buffer_accion_primer_toque != "" and _t_expiracion_buffer_toque > 0.0
+
+
+func _registrar_buffer_primer_toque(accion: String, potencia: float, subtipo: int = 0) -> void:
+	_buffer_accion_primer_toque = accion
+	_buffer_potencia_primer_toque = clampf(potencia, 0.05, 1.0)
+	_buffer_subtipo_primer_toque = subtipo
+	_t_expiracion_buffer_toque = 1.35
+
+
+func _limpiar_buffer_primer_toque() -> void:
+	_buffer_accion_primer_toque = ""
+	_buffer_potencia_primer_toque = 0.0
+	_buffer_subtipo_primer_toque = 0
+	_t_expiracion_buffer_toque = 0.0
+
+
+func _obtener_direccion_apuntado_actual() -> Vector3:
+	if _direccion_deseada.length_squared() > 0.01:
+		var d: Vector3 = Vector3(_direccion_deseada.x, 0.0, _direccion_deseada.z)
+		if d.length_squared() > 0.001:
+			return d.normalized()
+	var dir_usr: Vector3 = _obtener_input_direccion_usuario()
+	if dir_usr.length_squared() > 0.01:
+		return dir_usr.normalized()
+	if posicion_tactica == "PORTERO":
+		return Vector3(1.0 if equipo == Equipo.LOCAL else -1.0, 0.0, 0.0)
+	var frente: Vector3 = -global_transform.basis.z
+	frente.y = 0.0
+	if frente.length_squared() > 0.001:
+		return frente.normalized()
+	return Vector3(1.0 if equipo == Equipo.LOCAL else -1.0, 0.0, 0.0)
+
+
+func _notificar_linea_accion_hud(tipo: String, origen: Vector3, destino: Vector3, receptor: Jugador3D = null) -> void:
+	if equipo != Equipo.LOCAL or not is_inside_tree() or get_tree() == null:
+		return
+	var tc: TouchControls = get_tree().get_first_node_in_group("touch_controls") as TouchControls
+	if tc != null and is_instance_valid(tc):
+		tc.registrar_linea_accion_ejecutada(tipo, origen, destino, receptor)
+
+
+## Calcula sin efectos secundarios la geometría de pase planeado para el HUD táctico
+func calcular_previsualizacion_pase(potencia: float = 0.5, tipo_pase: int = TipoPase.RASO) -> Dictionary:
+	var dir_busqueda: Vector3 = _obtener_direccion_apuntado_actual()
+	var mejor_companero: Jugador3D = _buscar_mejor_receptor(dir_busqueda, potencia)
+	var b_juego: Balon3D = _obtener_balon_juego()
+	var origen: Vector3 = Vector3(global_position.x, 0.14, global_position.z)
+	if tiene_posesion and b_juego != null and is_instance_valid(b_juego) and not tiene_balon_en_manos:
+		origen = Vector3(b_juego.global_position.x, 0.14, b_juego.global_position.z)
+	var destino: Vector3 = origen + dir_busqueda * lerpf(5.0, 12.0, clampf(potencia, 0.0, 1.0))
+	if mejor_companero != null:
+		destino = Vector3(mejor_companero.global_position.x, 0.14, mejor_companero.global_position.z) + Vector3(mejor_companero.velocity.x, 0.0, mejor_companero.velocity.z) * 0.22
+	return {
+		"tipo": "PASE",
+		"origen": origen,
+		"destino": destino,
+		"receptor": mejor_companero,
+		"es_elevado": (tipo_pase == TipoPase.ELEVADO)
+	}
+
+
+## Calcula sin efectos secundarios el punto óptimo de pase al hueco entre líneas para el HUD táctico
+func calcular_previsualizacion_hueco(potencia: float = 0.5) -> Dictionary:
+	var dir_busqueda: Vector3 = _obtener_direccion_apuntado_actual()
+	var companero: Jugador3D = _buscar_mejor_receptor(dir_busqueda, potencia)
+	var b_juego: Balon3D = _obtener_balon_juego()
+	var origen: Vector3 = Vector3(global_position.x, 0.14, global_position.z)
+	if tiene_posesion and b_juego != null and is_instance_valid(b_juego) and not tiene_balon_en_manos:
+		origen = Vector3(b_juego.global_position.x, 0.14, b_juego.global_position.z)
+	if companero != null and companero.posicion_tactica != "PORTERO":
+		var dist_inicial: float = origen.distance_to(companero.global_position)
+		var vel_media_pase: float = _calcular_velocidad_pase_hueco(potencia)
+		var t_trayectoria: float = clampf((dist_inicial / maxf(1.0, vel_media_pase)) + 0.25 + potencia * 0.35, 0.35, 1.20)
+		var p_destino: Vector3 = _calcular_mejor_punto_hueco_conos(origen, companero, t_trayectoria)
+		p_destino.y = 0.14
+		return {
+			"tipo": "HUECO",
+			"origen": origen,
+			"destino": p_destino,
+			"receptor": companero,
+			"es_elevado": false
+		}
+	var fallback_pase: Dictionary = calcular_previsualizacion_pase(potencia, TipoPase.RASO)
+	fallback_pase["tipo"] = "HUECO"
+	return fallback_pase
+
+
+## Calcula sin efectos secundarios el cono/dirección de disparo planeado para el HUD táctico
+func calcular_previsualizacion_tiro(potencia: float = 0.5, tipo_tiro: int = TipoTiro.NORMAL) -> Dictionary:
+	var arco_x: float = 20.0 if equipo == Equipo.LOCAL else -20.0
+	var dir_usr: Vector3 = _obtener_direccion_apuntado_actual()
+	var z_obj: float = 0.0
+	if tipo_tiro == TipoTiro.COLOCADO:
+		z_obj = (1.58 if dir_usr.z > 0.0 else -1.58) if absf(dir_usr.z) > 0.25 else (-1.58 if global_position.z >= 0.0 else 1.58)
+	else:
+		if dir_usr.z < -0.18:
+			z_obj = -1.48
+		elif dir_usr.z > 0.18:
+			z_obj = 1.48
+		else:
+			z_obj = clampf(global_position.z * 0.25, -1.1, 1.1)
+	var b_juego: Balon3D = _obtener_balon_juego()
+	var origen: Vector3 = Vector3(global_position.x, 0.14, global_position.z)
+	if tiene_posesion and b_juego != null and is_instance_valid(b_juego):
+		origen = Vector3(b_juego.global_position.x, 0.14, b_juego.global_position.z)
+	var meta_arco: Vector3 = Vector3(arco_x, 0.14, z_obj)
+	var vec_arco: Vector3 = meta_arco - origen
+	vec_arco.y = 0.0
+	var dir_arco: Vector3 = vec_arco.normalized() if vec_arco.length_squared() > 0.01 else Vector3(1.0 if equipo == Equipo.LOCAL else -1.0, 0.0, 0.0)
+	var dist_cono: float = minf(vec_arco.length(), 5.4)
+	return {
+		"tipo": "TIRO",
+		"origen": origen,
+		"destino": origen + dir_arco * dist_cono,
+		"receptor": null,
+		"tipo_tiro": tipo_tiro,
+		"potencia": potencia
+	}
+
+
 ## Acción del Botón 3 (Ataque: TIRO [Normal, Colocado Swipe Down, Vaselina Swipe Up] | Defensa: ENTRADA / BARRIDA)
 func accion_principal_presionada(potencia: float = 0.5, tipo_tiro: int = TipoTiro.NORMAL) -> void:
 	var nodo_ent_tl: Node = get_tree().get_first_node_in_group("entrenamiento_tiro_libre")
@@ -2224,6 +2441,8 @@ func accion_principal_presionada(potencia: float = 0.5, tipo_tiro: int = TipoTir
 		if not tiene_posesion and balon and (puede_tomar_balon() or _en_posicion_saque):
 			tomar_posesion(balon)
 		ejecutar_tiro(potencia, tipo_tiro)
+	elif esta_recibiendo_pase_propio() or (balon != null and not balon.esta_siendo_conducido() and balon.ultimo_toque_equipo == int(equipo) and dist_balon < 5.5):
+		_registrar_buffer_primer_toque("TIRO", potencia, tipo_tiro)
 	else:
 		ejecutar_barrida()
 
@@ -2242,6 +2461,8 @@ func accion_pase_presionada(potencia: float = 0.5, tipo_pase: int = TipoPase.RAS
 		if not tiene_posesion and balon and (puede_tomar_balon() or es_saque):
 			tomar_posesion(balon)
 		ejecutar_pase(potencia, tipo_pase)
+	elif esta_recibiendo_pase_propio():
+		_registrar_buffer_primer_toque("PASE", potencia, tipo_pase)
 	else:
 		cambiar_a_mas_cercano_al_balon()
 
@@ -2260,6 +2481,8 @@ func accion_hueco_presionada(potencia: float = 0.5) -> void:
 		if not tiene_posesion and balon and (puede_tomar_balon() or es_saque):
 			tomar_posesion(balon)
 		ejecutar_pase_hueco(potencia)
+	elif esta_recibiendo_pase_propio():
+		_registrar_buffer_primer_toque("HUECO", potencia, 0)
 	else:
 		ordenar_presion_equipo()
 
@@ -2394,6 +2617,13 @@ func ejecutar_tiro(potencia: float = 0.5, tipo_tiro: int = TipoTiro.NORMAL) -> v
 		_balon_referencia.liberar(impulso_final, int(equipo), false)
 		_notificar_disparo_a_arquero_rival(pos_origen_tiro, impulso_final / maxf(0.1, _balon_referencia.mass))
 	
+	var orig_tiro_suelo: Vector3 = Vector3(pos_origen_tiro.x, 0.14, pos_origen_tiro.z)
+	var meta_tiro_suelo: Vector3 = Vector3(arco_x, 0.14, z_colocado)
+	var vec_tiro_suelo: Vector3 = meta_tiro_suelo - orig_tiro_suelo
+	vec_tiro_suelo.y = 0.0
+	var dest_tiro_hud: Vector3 = orig_tiro_suelo + vec_tiro_suelo.normalized() * minf(vec_tiro_suelo.length(), 5.4) if vec_tiro_suelo.length_squared() > 0.01 else orig_tiro_suelo
+	_notificar_linea_accion_hud("TIRO", orig_tiro_suelo, dest_tiro_hud, null)
+	
 	if era_portero_local:
 		cambiar_a_mas_cercano_al_balon(false)
 
@@ -2518,6 +2748,8 @@ func ejecutar_pase(potencia: float = 0.5, tipo_pase: int = TipoPase.RASO) -> voi
 			var impulso_pase: Vector3 = dir_pase * (vel_pase * _balon_referencia.mass)
 			_balon_referencia.liberar_pase_raso(impulso_pase, int(equipo), es_pase_pie_campo, self)
 		
+		_notificar_linea_accion_hud("PASE", Vector3(pos_origen_balon.x, 0.14, pos_origen_balon.z), Vector3(target.x, 0.14, target.z), mejor_companero)
+		
 		# Si estábamos en saque de centro, notificar inmediatamente al gestor de partido para inicio de reloj neto
 		var gestor_sc: Node = get_tree().get_first_node_in_group("gestor_partido")
 		if gestor_sc and gestor_sc.has_method("notificar_toque_saque_centro"):
@@ -2537,8 +2769,9 @@ func ejecutar_pase(potencia: float = 0.5, tipo_pase: int = TipoPase.RASO) -> voi
 		_balon_referencia.receptor_destino = null
 		var dir_defecto: Vector3 = dir_busqueda.rotated(Vector3.UP, desvio_angulo).normalized()
 		var vel_def: float = _calcular_velocidad_pase_raso(potencia)
+		var pos_origen_def: Vector3 = global_position + Vector3(0.0, 0.25, 0.0) if era_saque_mano else _balon_referencia.global_position
 		if era_saque_mano:
-			_balon_referencia.global_position = global_position + Vector3(0.0, 0.25, 0.0)
+			_balon_referencia.global_position = pos_origen_def
 		soltar_posesion()
 		_t_bloqueo_recaptura = 1.0
 		if control_balon_area:
@@ -2553,6 +2786,8 @@ func ejecutar_pase(potencia: float = 0.5, tipo_pase: int = TipoPase.RASO) -> voi
 		else:
 			var imp_def: Vector3 = dir_defecto * (vel_def * _balon_referencia.mass)
 			_balon_referencia.liberar_pase_raso(imp_def, int(equipo), es_pase_pie_campo, self)
+		var dest_def_hud: Vector3 = Vector3(pos_origen_def.x, 0.14, pos_origen_def.z) + dir_defecto * lerpf(5.0, 11.0, clampf(potencia, 0.0, 1.0))
+		_notificar_linea_accion_hud("PASE", Vector3(pos_origen_def.x, 0.14, pos_origen_def.z), dest_def_hud, null)
 		var gestor_sc2: Node = get_tree().get_first_node_in_group("gestor_partido")
 		if gestor_sc2 and gestor_sc2.has_method("notificar_toque_saque_centro"):
 			gestor_sc2.notificar_toque_saque_centro()
@@ -2757,6 +2992,7 @@ func ejecutar_pase_hueco(potencia: float = 0.5) -> void:
 			control_balon_area.set_deferred("monitoring", false)
 		_balon_referencia.registrar_pasador(self, 1.0)
 		_balon_referencia.liberar_al_hueco(dir_hueco * fuerza + Vector3(0.0, 0.10, 0.0), p_destino, int(equipo), es_pase_pie_campo)
+		_notificar_linea_accion_hud("HUECO", Vector3(pos_origen.x, 0.14, pos_origen.z), Vector3(p_destino.x, 0.14, p_destino.z), companero)
 		
 		# Si estábamos en saque de centro, notificar inmediatamente al gestor de partido
 		var gestor_sc: Node = get_tree().get_first_node_in_group("gestor_partido")
@@ -3260,8 +3496,9 @@ func _procesar_ia_tactica(delta: float) -> void:
 	
 	var gestor_partido: Node = get_tree().get_first_node_in_group("gestor_partido")
 	var en_entrenamiento: bool = (gestor_partido != null and ("modo_entrenamiento" in gestor_partido and gestor_partido.modo_entrenamiento))
+	var es_ofensivo_cancha: bool = (GameManager != null and GameManager.modo_juego_actual == GameManager.ModoJuego.ENTRENAMIENTO_OFENSIVO)
 	
-	if en_entrenamiento:
+	if en_entrenamiento or es_ofensivo_cancha:
 		# En modo entrenamiento ofensivo, el equipo local NUNCA defiende ni repliega; conserva siempre la iniciativa de ataque
 		local_tiene_balon = true
 		rival_tiene_balon = false
@@ -3707,14 +3944,20 @@ func _obtener_ancla_zonal_rol(pos_balon: Vector3, es_equipo_local: bool, en_ataq
 				var z_cie: float = clampf(pos_balon.z * 0.30, -3.2, 3.2)
 				return Vector3(x_cie, 0.0, z_cie)
 			"ALA_IZQ":
-				# Ala Izquierda: amplitud en banda izquierda (Z negativa) manteniendo línea de pase abierta
+				# Ala Izquierda: amplitud o corte diagonal al segundo palo cuando el balón carga la banda opuesta
+				if pos_balon.z > 2.2 and (pos_balon.x * dir_ataque) > -2.5:
+					var x_ai_sp: float = clampf(pos_balon.x + dir_ataque * 6.2, -17.2, 17.2)
+					return Vector3(x_ai_sp, 0.0, -2.85)
 				var x_ai: float = clampf(pos_balon.x + dir_ataque * 3.8, -15.5, 15.8)
-				var z_ai: float = -6.4 if abs(pos_balon.x) < 11.5 else -4.8
+				var z_ai: float = -6.5 if abs(pos_balon.x) < 11.5 else -4.8
 				return Vector3(x_ai, 0.0, z_ai)
 			"ALA_DER":
-				# Ala Derecha: amplitud en banda derecha (Z positiva) manteniendo línea de pase abierta
+				# Ala Derecha: amplitud o corte diagonal al segundo palo cuando el balón carga la banda opuesta
+				if pos_balon.z < -2.2 and (pos_balon.x * dir_ataque) > -2.5:
+					var x_ad_sp: float = clampf(pos_balon.x + dir_ataque * 6.2, -17.2, 17.2)
+					return Vector3(x_ad_sp, 0.0, 2.85)
 				var x_ad: float = clampf(pos_balon.x + dir_ataque * 3.8, -15.5, 15.8)
-				var z_ad: float = 6.4 if abs(pos_balon.x) < 11.5 else 4.8
+				var z_ad: float = 6.5 if abs(pos_balon.x) < 11.5 else 4.8
 				return Vector3(x_ad, 0.0, z_ad)
 			"PIVOT":
 				# 1 Pívot: referencia ofensiva profunda entre central y segundo palo
@@ -3936,9 +4179,13 @@ func _comportamiento_ataque_local(pos_balon: Vector3, _balon: Balon3D) -> void:
 	
 	var gestor_atq: Node = get_tree().get_first_node_in_group("gestor_partido")
 	var es_entrenamiento_atq: bool = (gestor_atq != null and ("modo_entrenamiento" in gestor_atq and gestor_atq.modo_entrenamiento))
+	var es_ofensivo_cancha: bool = (GameManager != null and GameManager.modo_juego_actual == GameManager.ModoJuego.ENTRENAMIENTO_OFENSIVO)
 	if es_entrenamiento_atq:
-		# En modo entrenamiento ofensivo, mantener a los compañeros siempre en tres cuartos y área rival (> 3.5m)
+		# En modo entrenamiento de tiro libre, mantener a los compañeros siempre en tres cuartos y área rival (> 3.5m)
 		pos_desmarque.x = clampf(pos_desmarque.x, 3.5, 17.5)
+	elif es_ofensivo_cancha:
+		# En Entrenamiento Ofensivo en cancha completa, conservar bloque alto manteniendo apoyo de cierre
+		pos_desmarque.x = clampf(pos_desmarque.x, -4.5, 17.5)
 	
 	var delta_desmarque: Vector3 = pos_desmarque - global_position
 	delta_desmarque.y = 0.0
@@ -4036,10 +4283,20 @@ func _comportamiento_defensa_rival(_delta: float, pos_balon: Vector3, balon: Bal
 		_estado_ia = EstadoIA.PRESIÓN
 		var P: Vector3 = portador.global_position if portador != null else pos_balon
 		var G: Vector3 = Vector3(20.0, 0.0, 0.0)
-		var dir_GP: Vector3 = (G - P).normalized()
+		var vec_GP: Vector3 = G - P
+		vec_GP.y = 0.0
+		var dist_arco_def: float = vec_GP.length()
+		var dir_GP: Vector3 = vec_GP.normalized() if dist_arco_def > 0.05 else Vector3(1.0, 0.0, 0.0)
 		
-		var dist_objetivo: float = 0.95 if (portador != null and portador.puede_ser_robado() and _cooldown_intento_robo <= 0.0) else radio_contencion
+		var dist_objetivo: float = 0.92
+		var portador_frenado: bool = (portador != null and portador.velocity.length() < 1.1 and portador.puede_ser_robado())
+		if dist_arco_def > 12.5 and not portador_frenado:
+			# Contención jockey en mediocampo: amortigua el avance sin lanzarse al vacío
+			dist_objetivo = lerpf(1.42, 1.95, clampf((dist_arco_def - 12.5) / 14.0, 0.0, 1.0))
+		elif portador == null or not portador.puede_ser_robado() or _cooldown_intento_robo > 0.0:
+			dist_objetivo = 1.35
 		var T: Vector3 = P + dir_GP * dist_objetivo
+		T.z = lerpf(T.z, T.z * 0.84, 0.5)
 		
 		var hacia_T: Vector3 = T - global_position
 		hacia_T.y = 0.0
@@ -4273,11 +4530,18 @@ func _aplicar_movimiento(delta: float) -> void:
 		
 		if posicion_tactica != "PORTERO":
 			var angulo_objetivo: float = atan2(-_direccion_deseada.x, -_direccion_deseada.z)
+			if _estado == EstadoJugador.CONTENIENDO and not sprint_activo and vel_horizontal.length() < 3.4:
+				var nodo_b_jockey: Balon3D = _obtener_balon_juego()
+				if nodo_b_jockey != null and is_instance_valid(nodo_b_jockey):
+					var dir_bj: Vector3 = nodo_b_jockey.global_position - global_position
+					dir_bj.y = 0.0
+					if dir_bj.length_squared() > 0.04:
+						angulo_objetivo = atan2(-dir_bj.x, -dir_bj.z)
 			var giro_efectivo: float = lerpf(12.0, 22.0, factor_stat(drible)) if tiene_posesion else velocidad_giro
 			rotation.y = lerp_angle(rotation.y, angulo_objetivo, clampf(giro_efectivo * delta, 0.0, 1.0))
 	else:
 		vel_horizontal = vel_horizontal.move_toward(Vector3.ZERO, 30.0 * delta)
-		if (es_opcion_de_pase or _estado_ia == EstadoIA.DESMARQUE_APOYO) and not es_controlado:
+		if (es_opcion_de_pase or _estado_ia == EstadoIA.DESMARQUE_APOYO or _estado_ia == EstadoIA.COBERTURA or _estado == EstadoJugador.CONTENIENDO) and not es_controlado:
 			var nodo_b: Balon3D = _obtener_balon_juego()
 			if nodo_b != null and is_instance_valid(nodo_b):
 				var dir_b: Vector3 = nodo_b.global_position - global_position
@@ -4586,6 +4850,29 @@ func _animar_extremidades(delta: float) -> void:
 		if visual:
 			visual.rotation.x = lerpf(visual.rotation.x, 0.08 * fase_patada, delta * 15.0)
 			visual.position.y = lerpf(visual.position.y, 0.0, delta * 15.0)
+		_sincronizar_articulaciones_actuales(tiene_pivotes_legacy)
+		return
+
+	# 2b. Postura defensiva Jockey (rodillas flexionadas, centro de gravedad bajo, balanceo lateral)
+	if _estado == EstadoJugador.CONTENIENDO and not sprint_activo and not _en_posicion_saque and vel_plana < 3.6:
+		if vel_plana > 0.25:
+			_fase_carrera = fmod(_fase_carrera + delta * (5.2 + vel_plana * 2.2), TAU)
+		var onda_jk: float = sin(_fase_carrera) if vel_plana > 0.25 else 0.0
+		_ang_pierna_izq_x = lerpf(_ang_pierna_izq_x, 0.18 + onda_jk * 0.22, delta * 12.0)
+		_ang_pierna_der_x = lerpf(_ang_pierna_der_x, 0.18 - onda_jk * 0.22, delta * 12.0)
+		_ang_pierna_izq_z = lerpf(_ang_pierna_izq_z, 0.16, delta * 12.0)
+		_ang_pierna_der_z = lerpf(_ang_pierna_der_z, -0.16, delta * 12.0)
+		_ang_rodilla_izq_x = lerpf(_ang_rodilla_izq_x, -0.36 - maxf(0.0, onda_jk) * 0.08, delta * 12.0)
+		_ang_rodilla_der_x = lerpf(_ang_rodilla_der_x, -0.36 - maxf(0.0, -onda_jk) * 0.08, delta * 12.0)
+		_ang_brazo_izq_x = lerpf(_ang_brazo_izq_x, 0.34, delta * 12.0)
+		_ang_brazo_der_x = lerpf(_ang_brazo_der_x, 0.34, delta * 12.0)
+		_ang_brazo_izq_z = lerpf(_ang_brazo_izq_z, 0.28, delta * 12.0)
+		_ang_brazo_der_z = lerpf(_ang_brazo_der_z, -0.28, delta * 12.0)
+		_ang_codo_izq_z = lerpf(_ang_codo_izq_z, 0.62, delta * 12.0)
+		_ang_codo_der_z = lerpf(_ang_codo_der_z, -0.62, delta * 12.0)
+		if visual:
+			visual.rotation.x = lerpf(visual.rotation.x, -0.14, delta * 12.0)
+			visual.position.y = lerpf(visual.position.y, -0.07 + absf(onda_jk) * 0.02, delta * 12.0)
 		_sincronizar_articulaciones_actuales(tiene_pivotes_legacy)
 		return
 

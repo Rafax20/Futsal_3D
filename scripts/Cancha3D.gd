@@ -55,6 +55,8 @@ func _inicializar_uniformes_equipos() -> void:
 func _physics_process(_delta: float) -> void:
 	if gestor and gestor.estado != GestorPartido.EstadoPartido.EN_JUEGO:
 		return
+	if gestor and gestor.es_entrenamiento_ofensivo_activo() and gestor._reiniciando_jugada_ofensiva:
+		return
 	if balon == null or not is_instance_valid(balon):
 		return
 	if balon.esta_fuera_de_juego:
@@ -83,6 +85,10 @@ func _physics_process(_delta: float) -> void:
 
 
 func _procesar_saque_de_banda(pos_salida: Vector3) -> void:
+	if gestor and gestor.es_entrenamiento_ofensivo_activo():
+		balon.esta_fuera_de_juego = true
+		gestor.reiniciar_jugada_entrenamiento_ofensivo("¡BALÓN FUERA! NUEVA JUGADA OFENSIVA")
+		return
 	# El saque corresponde al equipo rival del que dio el último toque
 	var equipo_favorecido: int = 1 if balon.ultimo_toque_equipo == 0 else 0
 	var info_eq: Dictionary = Futsal_3D.obtener_info_equipo(equipo_favorecido == 0)
@@ -99,6 +105,9 @@ func _procesar_saque_de_banda(pos_salida: Vector3) -> void:
 
 
 func _procesar_saque_fondo(pos_salida: Vector3) -> void:
+	if gestor and gestor.es_entrenamiento_ofensivo_activo():
+		gestor.reiniciar_jugada_entrenamiento_ofensivo("¡BALÓN FUERA! NUEVA JUGADA OFENSIVA")
+		return
 	var salio_por_arco_local: bool = pos_salida.x < 0.0
 	var ultimo_toque: int = balon.ultimo_toque_equipo
 	var siglas_loc: String = str(Futsal_3D.obtener_info_equipo(true).get("siglas", "RFC"))

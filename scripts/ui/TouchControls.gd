@@ -98,6 +98,14 @@ var _color_halo_swipe: Color = Color(0.18, 0.68, 1.0, 0.38)
 var _color_linea_swipe: Color = Color(0.95, 0.98, 1.0, 0.95)
 var _color_punta_swipe: Color = Color(1.0, 0.88, 0.25, 1.0)
 
+# Guías tácticas proyectadas en cancha (Juego Abierto estilo eFootball, 0 Draw Calls 3D)
+var _linea_ejecutada_tipo: String = ""
+var _linea_ejecutada_origen: Vector3 = Vector3.ZERO
+var _linea_ejecutada_destino: Vector3 = Vector3.ZERO
+var _linea_ejecutada_receptor: Jugador3D = null
+var _t_linea_ejecutada: float = 0.0
+var _duracion_linea_ejecutada: float = 0.45
+
 # Estado multitáctil del Joystick
 var _tocando_joystick: bool = false
 var _joystick_touch_id: int = -1
@@ -175,8 +183,19 @@ func _ready() -> void:
 	_aplicar_modo_hud(ModoHUD.ATAQUE)
 
 
+func registrar_linea_accion_ejecutada(tipo: String, origen: Vector3, destino: Vector3, receptor: Jugador3D = null) -> void:
+	_linea_ejecutada_tipo = tipo
+	_linea_ejecutada_origen = origen
+	_linea_ejecutada_destino = destino
+	_linea_ejecutada_receptor = receptor
+	_duracion_linea_ejecutada = 0.62 if tipo == "HUECO" else (0.44 if tipo == "PASE" else 0.26)
+	_t_linea_ejecutada = _duracion_linea_ejecutada
+	queue_redraw()
+
+
 func _draw() -> void:
 	if not _modo_tiro_libre_activo:
+		_dibujar_guias_juego_abierto()
 		return
 
 	var view_size: Vector2 = get_viewport_rect().size
@@ -283,10 +302,208 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([pt_punta + dir_punta * 4.0, ala_izq, ala_der]), Color(0.75, 1.0, 0.98, 0.96))
 
 
+func _dibujar_cursor_triangulo_invertido(pos_2d: Vector2, color: Color, escala: float = 1.0) -> void:
+	var half_w: float = 7.5 * escala
+	var h: float = 10.5 * escala
+	var pts: PackedVector2Array = PackedVector2Array([
+		Vector2(pos_2d.x - half_w, pos_2d.y - h),
+		Vector2(pos_2d.x + half_w, pos_2d.y - h),
+		Vector2(pos_2d.x, pos_2d.y),
+		Vector2(pos_2d.x - half_w, pos_2d.y - h)
+	])
+	draw_colored_polygon(PackedVector2Array([pts[0], pts[1], pts[2]]), Color(color.r, color.g, color.b, color.a * 0.22))
+	draw_polyline(pts, color, 2.0, true)
+
+
+func _dibujar_flecha_terreno_2d(p_orig: Vector2, p_dest: Vector2, col_cuerpo: Color, col_borde: Color, ancho_ini: float, ancho_fin: float, dibujar_punta: bool = true) -> void:
+	var dir: Vector2 = p_dest - p_orig
+	if dir.length_squared() < 4.0:
+		return
+	var u: Vector2 = dir.normalized()
+	var perp: Vector2 = Vector2(-u.y, u.x)
+	var poly: PackedVector2Array = PackedVector2Array([
+		p_orig - perp * ancho_ini,
+		p_orig + perp * ancho_ini,
+		p_dest + perp * ancho_fin,
+		p_dest - perp * ancho_fin
+	])
+	draw_colored_polygon(poly, col_cuerpo)
+	draw_line(p_orig, p_dest, col_borde, maxf(1.8, ancho_fin * 0.85), true)
+	if dibujar_punta:
+		var escala_p: float = clampf(ancho_fin * 2.2, 6.0, 12.0)
+		var ala_a: Vector2 = p_dest - u * (escala_p * 1.45) + perp * escala_p
+		var ala_b: Vector2 = p_dest - u * (escala_p * 1.45) - perp * escala_p
+		draw_colored_polygon(PackedVector2Array([p_dest + u * 4.0, ala_a, ala_b]), col_borde)
+
+
+func _dibujar_guias_juego_abierto() -> void:
+	if _gestor_partido != null and (_gestor_partido._en_cinematica_falta or _gestor_partido.estado == GestorPartido.EstadoPartido.ENTRADA_EQUIPOS or _gestor_partido.estado == GestorPartido.EstadoPartido.GOL):
+		return
+	var camara: CamaraTransmision = _obtener_camara_transmision()
+	var jugador: Jugador3D = obtener_jugador_activo()
+	if camara == null or not is_instance_valid(camara) or jugador == null or not is_instance_valid(jugador):
+		return
+	if not jugador.is_inside_tree() or jugador.esta_expulsado:
+		return
+
+	var datos_linea: Dictionary = {}
+	var pot_barra: float = 0.0
+	var mostrar_barra: bool = false
+	var alpha_linea: float = 1.0
+
+	if _accion_cargando != "" and not _modo_defensivo_actual:
+		pot_barra = _potencia_acumulada
+		mostrar_barra = true
+		if _accion_cargando == "PASE":
+			datos_linea = jugador.calcular_previsualizacion_pase(_potencia_acumulada, _gesto_pase_detectado)
+		elif _accion_cargando == "HUECO":
+			datos_linea = jugador.calcular_previsualizacion_hueco(_potencia_acumulada)
+		elif _accion_cargando == "TIRO":
+			datos_linea = jugador.calcular_previsualizacion_tiro(_potencia_acumulada, _gesto_tiro_detectado)
+	elif jugador.tiene_buffer_primer_toque() and not _modo_defensivo_actual:
+		var acc_b: String = jugador._buffer_accion_primer_toque
+		var pot_b: float = jugador._buffer_potencia_primer_toque
+		var sub_b: int = jugador._buffer_subtipo_primer_toque
+		pot_barra = pot_b
+		mostrar_barra = true
+		if acc_b == "PASE":
+			datos_linea = jugador.calcular_previsualizacion_pase(pot_b, sub_b)
+		elif acc_b == "HUECO":
+			datos_linea = jugador.calcular_previsualizacion_hueco(pot_b)
+		elif acc_b == "TIRO":
+			datos_linea = jugador.calcular_previsualizacion_tiro(pot_b, sub_b)
+	elif _t_linea_ejecutada > 0.0 and _linea_ejecutada_tipo != "":
+		alpha_linea = clampf(_t_linea_ejecutada / maxf(0.05, _duracion_linea_ejecutada), 0.0, 1.0)
+		datos_linea = {
+			"tipo": _linea_ejecutada_tipo,
+			"origen": _linea_ejecutada_origen,
+			"destino": _linea_ejecutada_destino,
+			"receptor": _linea_ejecutada_receptor if (_linea_ejecutada_receptor != null and is_instance_valid(_linea_ejecutada_receptor)) else null,
+			"es_elevado": false
+		}
+
+	var rec_marcado: bool = false
+	if not datos_linea.is_empty():
+		var tipo_l: String = str(datos_linea.get("tipo", ""))
+		var orig_3d: Vector3 = datos_linea.get("origen", Vector3.ZERO) as Vector3
+		var dest_3d: Vector3 = datos_linea.get("destino", Vector3.ZERO) as Vector3
+		var rec_var: Variant = datos_linea.get("receptor", null)
+		var rec_j: Jugador3D = rec_var as Jugador3D if (rec_var != null and is_instance_valid(rec_var) and rec_var is Jugador3D) else null
+		var es_elevado: bool = bool(datos_linea.get("es_elevado", false))
+
+		if tipo_l == "PASE":
+			if es_elevado:
+				var pts_elev: PackedVector2Array = PackedVector2Array()
+				for idx_e: int in range(13):
+					var u_e: float = float(idx_e) / 12.0
+					var p_e: Vector3 = orig_3d.lerp(dest_3d, u_e)
+					p_e.y += sin(u_e * PI) * 1.35
+					if not camara.is_position_behind(p_e):
+						pts_elev.append(camara.unproject_position(p_e))
+				if pts_elev.size() >= 2:
+					draw_polyline(pts_elev, Color(0.96, 0.98, 1.0, 0.72 * alpha_linea), 3.6, true)
+			elif not camara.is_position_behind(orig_3d) and not camara.is_position_behind(dest_3d):
+				var p_o_pase: Vector2 = camara.unproject_position(orig_3d)
+				var p_d_pase: Vector2 = camara.unproject_position(dest_3d)
+				_dibujar_flecha_terreno_2d(
+					p_o_pase,
+					p_d_pase,
+					Color(0.96, 0.98, 1.0, 0.34 * alpha_linea),
+					Color(0.98, 0.99, 1.0, 0.78 * alpha_linea),
+					5.2,
+					2.4,
+					true
+				)
+			if rec_j != null:
+				var pos_cab_p: Vector3 = rec_j.global_position + Vector3(0.0, 2.18, 0.0)
+				if not camara.is_position_behind(pos_cab_p):
+					_dibujar_cursor_triangulo_invertido(camara.unproject_position(pos_cab_p), Color(0.96, 0.99, 1.0, 0.88 * alpha_linea), 1.0)
+					rec_marcado = true
+		elif tipo_l == "HUECO":
+			if not camara.is_position_behind(orig_3d) and not camara.is_position_behind(dest_3d):
+				var p_o_hueco: Vector2 = camara.unproject_position(orig_3d)
+				var p_d_hueco: Vector2 = camara.unproject_position(dest_3d)
+				_dibujar_flecha_terreno_2d(
+					p_o_hueco,
+					p_d_hueco,
+					Color(0.24, 0.92, 0.61, 0.44 * alpha_linea),
+					Color(0.45, 1.0, 0.76, 0.90 * alpha_linea),
+					6.8,
+					2.8,
+					true
+				)
+				if rec_j != null:
+					var pos_rec_suelo: Vector3 = Vector3(rec_j.global_position.x, 0.14, rec_j.global_position.z)
+					if not camara.is_position_behind(pos_rec_suelo):
+						var p_rec_2d: Vector2 = camara.unproject_position(pos_rec_suelo)
+						draw_dashed_line(p_rec_2d, p_d_hueco, Color(0.24, 0.92, 0.61, 0.50 * alpha_linea), 1.8, 7.0, true)
+			if rec_j != null:
+				var pos_cab_h: Vector3 = rec_j.global_position + Vector3(0.0, 2.18, 0.0)
+				if not camara.is_position_behind(pos_cab_h):
+					_dibujar_cursor_triangulo_invertido(camara.unproject_position(pos_cab_h), Color(0.24, 0.92, 0.61, 0.94 * alpha_linea), 1.05)
+					rec_marcado = true
+		elif tipo_l == "TIRO":
+			if not camara.is_position_behind(orig_3d) and not camara.is_position_behind(dest_3d):
+				var p_o_tiro: Vector2 = camara.unproject_position(orig_3d)
+				var p_d_tiro: Vector2 = camara.unproject_position(dest_3d)
+				_dibujar_flecha_terreno_2d(
+					p_o_tiro,
+					p_d_tiro,
+					Color(0.18, 0.92, 0.54, 0.36 * alpha_linea),
+					Color(0.62, 1.0, 0.82, 0.78 * alpha_linea),
+					4.5,
+					22.0,
+					false
+				)
+
+	# Cursores huecos sobre próximo defensor (Defensa) o desmarque activo Pasa y Corre (Ataque)
+	if _modo_defensivo_actual:
+		var balon_def: Balon3D = obtener_balon()
+		var pos_ref: Vector3 = balon_def.global_position if (balon_def != null and is_instance_valid(balon_def)) else jugador.global_position
+		if balon_def != null and is_instance_valid(balon_def) and not balon_def.esta_siendo_conducido() and balon_def.linear_velocity.length() > 2.5:
+			pos_ref += Vector3(balon_def.linear_velocity.x, 0.0, balon_def.linear_velocity.z) * 0.28
+		var sig_def: Jugador3D = jugador.obtener_local_mas_cercano(pos_ref, jugador)
+		if sig_def != null and is_instance_valid(sig_def):
+			var pt_cab_def: Vector3 = sig_def.global_position + Vector3(0.0, 2.18, 0.0)
+			if not camara.is_position_behind(pt_cab_def):
+				_dibujar_cursor_triangulo_invertido(camara.unproject_position(pt_cab_def), Color(0.90, 0.96, 1.0, 0.78), 0.95)
+	elif not rec_marcado:
+		var locales: Array[Node] = get_tree().get_nodes_in_group("equipo_local")
+		for n_loc: Node in locales:
+			var comp_loc: Jugador3D = n_loc as Jugador3D
+			if comp_loc != null and is_instance_valid(comp_loc) and comp_loc != jugador and not comp_loc.esta_expulsado and comp_loc.posicion_tactica != "PORTERO":
+				if comp_loc._t_desmarque_ofensivo > 0.0:
+					var pt_cab_dm: Vector3 = comp_loc.global_position + Vector3(0.0, 2.18, 0.0)
+					if not camara.is_position_behind(pt_cab_dm):
+						_dibujar_cursor_triangulo_invertido(camara.unproject_position(pt_cab_dm), Color(0.24, 0.92, 0.61, 0.72), 0.90)
+					break
+
+	# Barra horizontal compacta bajo los pies del jugador activo
+	if mostrar_barra:
+		var pos_pies_3d: Vector3 = jugador.global_position + Vector3(0.0, 0.04, 0.0)
+		if not camara.is_position_behind(pos_pies_3d):
+			var p2d: Vector2 = camara.unproject_position(pos_pies_3d)
+			var ancho_b: float = 76.0
+			var alto_b: float = 6.0
+			var rect_b: Rect2 = Rect2(p2d.x - ancho_b * 0.5, p2d.y + 18.0, ancho_b, alto_b)
+			draw_rect(rect_b, Color(0.05, 0.08, 0.12, 0.84), true)
+			var pn: float = clampf(pot_barra, 0.0, 1.0)
+			var col_g: Color = (
+				Color(0.20, 0.92, 0.42, 0.95).lerp(Color(0.98, 0.85, 0.18, 0.96), pn * 2.0)
+				if pn < 0.5
+				else Color(0.98, 0.85, 0.18, 0.96).lerp(Color(0.98, 0.24, 0.18, 0.98), (pn - 0.5) * 2.0)
+			)
+			draw_rect(Rect2(rect_b.position.x, rect_b.position.y, ancho_b * pn, alto_b), col_g, true)
+			draw_rect(rect_b, Color(0.86, 0.94, 1.0, 0.75), false, 1.0)
+
+
 func _process(delta: float) -> void:
+	_t_linea_ejecutada = maxf(0.0, _t_linea_ejecutada - delta)
 	_procesar_carga_potencia(delta)
 	_procesar_input_teclado()
 	_procesar_input_gamepad(delta)
+	if not _modo_tiro_libre_activo and visible:
+		queue_redraw()
 
 
 func _physics_process(delta: float) -> void:
@@ -375,7 +592,7 @@ func _actualizar_texto_boton_pase_contextual(jugador: Jugador3D) -> void:
 	var balon: Balon3D = obtener_balon()
 	var puede_pasar: bool = true
 	if jugador != null and is_instance_valid(jugador) and balon != null and is_instance_valid(balon):
-		var sobre_balon: bool = jugador.tiene_posesion or jugador._en_posicion_saque or (balon.sacador_autorizado == jugador)
+		var sobre_balon: bool = jugador.tiene_posesion or jugador._en_posicion_saque or (balon.sacador_autorizado == jugador) or jugador.esta_recibiendo_pase_propio()
 		var cerca_balon_libre: bool = (not balon.esta_siendo_conducido()) and jugador.global_position.distance_to(balon.global_position) < 2.5
 		puede_pasar = sobre_balon or cerca_balon_libre
 	btn_pase.text = "PASE" if puede_pasar else "CAMBIAR"
@@ -910,8 +1127,12 @@ func _procesar_carga_potencia(delta: float) -> void:
 	if _accion_cargando != "":
 		_potencia_acumulada = clampf(_potencia_acumulada + delta * velocidad_carga_potencia, 0.0, 1.0)
 		if barra_potencia:
-			barra_potencia.visible = true
-			barra_potencia.value = _potencia_acumulada
+			var cam_activa: CamaraTransmision = _obtener_camara_transmision()
+			if cam_activa != null and is_instance_valid(cam_activa):
+				barra_potencia.visible = false
+			else:
+				barra_potencia.visible = true
+				barra_potencia.value = _potencia_acumulada
 	else:
 		if barra_potencia and barra_potencia.visible:
 			barra_potencia.visible = false

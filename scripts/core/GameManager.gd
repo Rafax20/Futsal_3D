@@ -10,6 +10,14 @@ signal periodo_cambiado(nuevo_periodo: int)
 signal fin_primer_tiempo()
 signal partido_finalizado(goles_local: int, goles_visitante: int)
 
+enum ModoJuego {
+	PARTIDO_OFICIAL = 0,
+	ENTRENAMIENTO_OFENSIVO = 1,
+	PARTIDO_PRACTICA = 2
+}
+
+var modo_juego_actual: int = ModoJuego.PARTIDO_OFICIAL
+
 @export_group("Economía del Jugador")
 var monedas: int = 15400
 var gemas: int = 750
@@ -45,6 +53,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if modo_juego_actual != ModoJuego.PARTIDO_OFICIAL:
+		return
 	if partido_en_curso and reloj_neto_activo and not get_tree().paused:
 		tiempo_restante -= delta * obtener_escala_reloj()
 		if tiempo_restante <= 0.0:
@@ -63,6 +73,7 @@ func _process(delta: float) -> void:
 
 ## Inicia o resetea el reloj neto (20:00), faltas y marcador para un nuevo partido (pausado hasta el saque de centro)
 func iniciar_partido() -> void:
+	modo_juego_actual = ModoJuego.PARTIDO_OFICIAL
 	goles_local = 0
 	goles_visitante = 0
 	periodo_actual = 1
@@ -82,6 +93,27 @@ func iniciar_partido() -> void:
 	var mins: int = int(tiempo_restante) / 60
 	var segs: int = int(tiempo_restante) % 60
 	tiempo_actualizado.emit(mins, segs)
+
+
+## Inicia un modo de práctica sobre la cancha principal sin expiración de reloj oficial
+func iniciar_modo_entrenamiento_cancha(modo: int) -> void:
+	iniciar_partido()
+	modo_juego_actual = modo
+	reloj_neto_activo = false
+
+
+func es_modo_entrenamiento_cancha() -> bool:
+	return modo_juego_actual == ModoJuego.ENTRENAMIENTO_OFENSIVO or modo_juego_actual == ModoJuego.PARTIDO_PRACTICA
+
+
+func cargar_entrenamiento_ofensivo() -> void:
+	iniciar_modo_entrenamiento_cancha(ModoJuego.ENTRENAMIENTO_OFENSIVO)
+	get_tree().change_scene_to_file("res://scenes/Cancha3D.tscn")
+
+
+func cargar_partido_practica() -> void:
+	iniciar_modo_entrenamiento_cancha(ModoJuego.PARTIDO_PRACTICA)
+	get_tree().change_scene_to_file("res://scenes/Cancha3D.tscn")
 
 
 ## Avanza al segundo tiempo reiniciando el reloj del periodo (20:00), faltas acumuladas y tiempos muertos
@@ -152,11 +184,28 @@ func cargar_partido() -> void:
 
 
 func reiniciar_partido() -> void:
-	iniciar_partido()
+	if es_modo_entrenamiento_cancha():
+		var modo_previo: int = modo_juego_actual
+		iniciar_modo_entrenamiento_cancha(modo_previo)
+	else:
+		iniciar_partido()
 	get_tree().reload_current_scene()
 
 
+func salir_de_sesion_actual() -> void:
+	var volver_a_entrenamiento: bool = es_modo_entrenamiento_cancha()
+	modo_juego_actual = ModoJuego.PARTIDO_OFICIAL
+	partido_en_curso = false
+	reloj_neto_activo = false
+	get_tree().paused = false
+	if volver_a_entrenamiento:
+		get_tree().change_scene_to_file("res://scenes/ui/MenuEntrenamiento.tscn")
+	else:
+		get_tree().change_scene_to_file("res://scenes/ui/MainMenu.tscn")
+
+
 func ir_al_menu_principal() -> void:
+	modo_juego_actual = ModoJuego.PARTIDO_OFICIAL
 	partido_en_curso = false
 	reloj_neto_activo = false
 	get_tree().paused = false

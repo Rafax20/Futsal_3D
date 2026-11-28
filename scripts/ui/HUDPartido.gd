@@ -190,6 +190,13 @@ func _conectar_game_manager() -> void:
 		_on_faltas_actualizadas(GameManager.faltas_local, GameManager.faltas_visitante)
 		_on_periodo_cambiado(GameManager.periodo_actual)
 		label_tiempo.text = GameManager.obtener_tiempo_formateado()
+		if GameManager.es_modo_entrenamiento_cancha():
+			if label_periodo:
+				label_periodo.text = "OFE" if GameManager.modo_juego_actual == GameManager.ModoJuego.ENTRENAMIENTO_OFENSIVO else "PRÁC"
+			if label_tiempo:
+				label_tiempo.text = "LIBRE"
+			if btn_tiempo_muerto and GameManager.modo_juego_actual == GameManager.ModoJuego.ENTRENAMIENTO_OFENSIVO:
+				btn_tiempo_muerto.visible = false
 
 
 func _conectar_gestor_partido() -> void:
@@ -209,7 +216,10 @@ func _on_marcador_actualizado(goles_loc: int, goles_vis: int) -> void:
 
 func _on_tiempo_actualizado(mins: int, segs: int) -> void:
 	if label_tiempo:
-		label_tiempo.text = "%02d:%02d" % [mins, segs]
+		if GameManager != null and GameManager.es_modo_entrenamiento_cancha():
+			label_tiempo.text = "LIBRE"
+		else:
+			label_tiempo.text = "%02d:%02d" % [mins, segs]
 
 
 func _on_faltas_actualizadas(faltas_loc: int, faltas_vis: int) -> void:
@@ -223,7 +233,10 @@ func _on_faltas_actualizadas(faltas_loc: int, faltas_vis: int) -> void:
 
 func _on_periodo_cambiado(periodo: int) -> void:
 	if label_periodo:
-		label_periodo.text = "%dT" % periodo
+		if GameManager != null and GameManager.es_modo_entrenamiento_cancha():
+			label_periodo.text = "OFE" if GameManager.modo_juego_actual == GameManager.ModoJuego.ENTRENAMIENTO_OFENSIVO else "PRÁC"
+		else:
+			label_periodo.text = "%dT" % periodo
 
 
 func _on_cuenta_4s_actualizada(segundos_restantes: float, activa: bool) -> void:
@@ -353,7 +366,10 @@ func _on_reiniciar_pressed() -> void:
 
 func _on_salir_pressed() -> void:
 	menu_pausa.visible = false
-	GameManager.ir_al_menu_principal()
+	if GameManager:
+		GameManager.salir_de_sesion_actual()
+	else:
+		get_tree().change_scene_to_file("res://scenes/ui/MainMenu.tscn")
 
 
 # ==============================================================================
