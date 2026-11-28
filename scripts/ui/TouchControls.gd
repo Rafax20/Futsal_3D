@@ -79,6 +79,12 @@ var _swipe_puntos: PackedVector2Array = PackedVector2Array()
 var _swipe_tiempo_inicio: float = 0.0
 var _potencia_swipe_actual: float = 0.0
 var _comba_swipe_actual: float = 0.0
+var _swipe_pos_actual_tl: Vector2 = Vector2.ZERO
+var _dir_salida_swipe_tl: Vector2 = Vector2.ZERO
+var _vel_pico_inicial_swipe_tl: float = 0.0
+var _puntos_arco_3d_tl: PackedVector3Array = PackedVector3Array()
+var _intensidad_folha_pendiente_tl: float = 0.0
+var _t_vuelo_estimado_pendiente_tl: float = 0.60
 var _en_secuencia_carrera_tl: bool = false
 var _tiempo_carrera_tl: float = 0.0
 var _duracion_carrera_tl: float = 0.35
@@ -176,7 +182,7 @@ func _draw() -> void:
 	var view_size: Vector2 = get_viewport_rect().size
 	var x_divisoria: float = view_size.x * 0.45
 
-	# 1. Línea divisoria sutil de Pantalla Dividida (Izquierda < 45% Paneo | Derecha >= 45% Disparo Swipe)
+	# 1. Línea divisoria sutil de Pantalla Dividida (Izquierda < 45% Dirección/Altura | Derecha >= 45% Swipe & Hold)
 	var y_top_div: float = 80.0
 	var y_bot_div: float = view_size.y - 135.0
 	var paso_guion: float = 18.0
@@ -191,71 +197,90 @@ func _draw() -> void:
 		)
 		y_cursor += paso_guion
 
-	if _swipe_puntos.size() < 2:
+	var camara: CamaraTransmision = _obtener_camara_transmision()
+	var balon: Balon3D = obtener_balon()
+	if camara != null and is_instance_valid(camara) and balon != null and is_instance_valid(balon):
+		var pos_b_mundo: Vector3 = balon.global_position
+		if not camara.is_position_behind(pos_b_mundo):
+			var pos_balon_2d: Vector2 = camara.unproject_position(pos_b_mundo)
+
+			# 2. Columna vertical cian variable según el ángulo vertical ajustado en la zona izquierda
+			if _puntos_arco_3d_tl.size() < 2 and not _en_secuencia_carrera_tl:
+				var dir_mira_tl: Vector3 = camara.obtener_direccion_apuntado_tl()
+				var dist_mira_tl: float = clampf((20.0 - pos_b_mundo.x) / maxf(0.2, dir_mira_tl.x), 3.0, 22.0) if dir_mira_tl.x > 0.1 else 10.0
+				var factor_alt_tl: float = camara.obtener_factor_altura_tl()
+				var alt_tope_col: float = lerpf(0.78, 3.05, clampf(factor_alt_tl, 0.0, 1.0))
+				var pos_tope_mira: Vector3 = pos_b_mundo + dir_mira_tl * minf(dist_mira_tl, 5.0) + Vector3(0.0, alt_tope_col, 0.0)
+				if not camara.is_position_behind(pos_tope_mira):
+					var pos_tope_2d: Vector2 = camara.unproject_position(pos_tope_mira)
+					var dir_col_2d: Vector2 = pos_tope_2d - pos_balon_2d
+					var perp_col: Vector2 = Vector2(-dir_col_2d.y, dir_col_2d.x).normalized() if dir_col_2d.length_squared() > 0.01 else Vector2.RIGHT
+					var poly_col: PackedVector2Array = PackedVector2Array([
+						pos_balon_2d - perp_col * 9.0,
+						pos_balon_2d + perp_col * 9.0,
+						pos_tope_2d + perp_col * 6.5,
+						pos_tope_2d - perp_col * 6.5
+					])
+					draw_colored_polygon(poly_col, Color(0.14, 0.90, 0.88, 0.34))
+					draw_line(pos_balon_2d, pos_tope_2d, Color(0.52, 0.98, 0.96, 0.58), 2.2, true)
+
+			# 3. Barra horizontal de potencia bajo el balón
+			var ancho_bh: float = 92.0
+			var alto_bh: float = 7.0
+			var rect_bh: Rect2 = Rect2(pos_balon_2d.x - ancho_bh * 0.5, pos_balon_2d.y + 20.0, ancho_bh, alto_bh)
+			draw_rect(rect_bh, Color(0.05, 0.08, 0.12, 0.82), true)
+			if _puntos_arco_3d_tl.size() >= 2:
+				var pot_norm: float = clampf(_potencia_swipe_actual, 0.0, 1.0)
+				var fill_w: float = ancho_bh * pot_norm
+				var col_grad: Color = (
+					Color(0.22, 0.90, 0.35, 0.95).lerp(Color(0.98, 0.85, 0.18, 0.96), pot_norm * 2.0)
+					if pot_norm < 0.5
+					else Color(0.98, 0.85, 0.18, 0.96).lerp(Color(0.98, 0.24, 0.18, 0.98), (pot_norm - 0.5) * 2.0)
+				)
+				draw_rect(Rect2(rect_bh.position.x, rect_bh.position.y, fill_w, alto_bh), col_grad, true)
+			draw_rect(rect_bh, Color(0.75, 0.92, 1.0, 0.72), false, 1.2)
+
+	# 4. Cinta balística 3D cian proyectada desde el balón hacia portería
+	if _puntos_arco_3d_tl.size() < 2 or camara == null or not is_instance_valid(camara):
 		return
 
-	# 2. Halo translúcido siguiendo la curva del dedo
-	draw_polyline(_swipe_puntos, _color_halo_swipe, 10.0, true)
+	var pts_2d: PackedVector2Array = PackedVector2Array()
+	for pt_3d: Vector3 in _puntos_arco_3d_tl:
+		if not camara.is_position_behind(pt_3d):
+			pts_2d.append(camara.unproject_position(pt_3d))
 
-	# 3. Guía visual de puntos (línea punteada en tiempo real) a lo largo del trazo
-	var dist_acum: float = 0.0
-	var separacion_puntos: float = 14.0
-	draw_circle(_swipe_puntos[0], 4.5, _color_linea_swipe)
-	for i: int in range(1, _swipe_puntos.size()):
-		var a: Vector2 = _swipe_puntos[i - 1]
-		var b: Vector2 = _swipe_puntos[i]
-		var seg_len: float = a.distance_to(b)
-		if seg_len < 0.001:
+	if pts_2d.size() < 2:
+		return
+
+	var total_seg: int = pts_2d.size() - 1
+	var col_cuerpo_3d: Color = Color(0.10, 0.88, 0.86, 0.48)
+	for i: int in range(total_seg):
+		var p_a: Vector2 = pts_2d[i]
+		var p_b: Vector2 = pts_2d[i + 1]
+		var dir_ab: Vector2 = p_b - p_a
+		if dir_ab.length_squared() < 0.01:
 			continue
-		var dir_seg: Vector2 = (b - a) / seg_len
-		var d: float = separacion_puntos - dist_acum
-		while d <= seg_len:
-			var pt_dot: Vector2 = a + dir_seg * d
-			draw_circle(pt_dot, 3.4, _color_linea_swipe)
-			d += separacion_puntos
-		dist_acum = fmod(dist_acum + seg_len, separacion_puntos)
+		var perp_ab: Vector2 = Vector2(-dir_ab.y, dir_ab.x).normalized()
+		var w_a: float = lerpf(9.0, 2.75, float(i) / float(total_seg))
+		var w_b: float = lerpf(9.0, 2.75, float(i + 1) / float(total_seg))
+		var trap: PackedVector2Array = PackedVector2Array([
+			p_a - perp_ab * w_a,
+			p_a + perp_ab * w_a,
+			p_b + perp_ab * w_b,
+			p_b - perp_ab * w_b
+		])
+		draw_colored_polygon(trap, col_cuerpo_3d)
 
-	# 4. Flecha de dirección y curvatura en el extremo del trazo
-	var pt_punta: Vector2 = _swipe_puntos[-1]
-	var idx_prev: int = maxi(0, _swipe_puntos.size() - 4)
-	var dir_punta: Vector2 = (pt_punta - _swipe_puntos[idx_prev]).normalized()
-	if dir_punta.length_squared() < 0.01:
-		dir_punta = (_swipe_puntos[-1] - _swipe_puntos[0]).normalized()
+	draw_polyline(pts_2d, Color(0.65, 0.99, 0.96, 0.88), 2.8, true)
+
+	var pt_punta: Vector2 = pts_2d[-1]
+	var pt_prev: Vector2 = pts_2d[maxi(0, pts_2d.size() - 2)]
+	var dir_punta: Vector2 = (pt_punta - pt_prev).normalized()
 	if dir_punta.length_squared() > 0.01:
 		var perp_punta: Vector2 = Vector2(-dir_punta.y, dir_punta.x)
-		var ala_izq: Vector2 = pt_punta - dir_punta * 18.0 + perp_punta * 10.5
-		var ala_der: Vector2 = pt_punta - dir_punta * 18.0 - perp_punta * 10.5
-		var pts_flecha: PackedVector2Array = PackedVector2Array([pt_punta + dir_punta * 4.0, ala_izq, ala_der])
-		draw_colored_polygon(pts_flecha, _color_punta_swipe)
-
-	# 5. Indicador de arco de curvatura (Efecto Magnus) en el punto medio del trazo
-	if absf(_comba_swipe_actual) > 0.06 and _swipe_puntos.size() >= 3:
-		var p_ini: Vector2 = _swipe_puntos[0]
-		var p_fin: Vector2 = _swipe_puntos[-1]
-		var cuerda: Vector2 = p_fin - p_ini
-		if cuerda.length() > 25.0:
-			var mid_cuerda: Vector2 = (p_ini + p_fin) * 0.5
-			var normal_cuerda: Vector2 = Vector2(-cuerda.y, cuerda.x).normalized()
-			var p_pico_curva: Vector2 = _swipe_puntos[_swipe_puntos.size() / 2]
-			var color_curva: Color = Color(0.28, 0.92, 1.0, 0.85)
-			draw_line(mid_cuerda, p_pico_curva, color_curva, 2.2, true)
-			var dir_flecha_curva: Vector2 = normal_cuerda * signf(_comba_swipe_actual)
-			var perp_c: Vector2 = Vector2(-dir_flecha_curva.y, dir_flecha_curva.x)
-			var c_tip: Vector2 = p_pico_curva + dir_flecha_curva * 8.0
-			var c_a1: Vector2 = c_tip - dir_flecha_curva * 9.0 + perp_c * 5.5
-			var c_a2: Vector2 = c_tip - dir_flecha_curva * 9.0 - perp_c * 5.5
-			draw_colored_polygon(PackedVector2Array([c_tip, c_a1, c_a2]), color_curva)
-
-	# 6. Barra lateral flotante de potencia junto al origen del trazo
-	var origen_barra: Vector2 = _swipe_puntos[0] + Vector2(26.0, -36.0)
-	var ancho_b: float = 10.0
-	var alto_b: float = 72.0
-	var rect_bg: Rect2 = Rect2(origen_barra.x, origen_barra.y, ancho_b, alto_b)
-	draw_rect(rect_bg, Color(0.05, 0.08, 0.14, 0.82), true)
-	var fill_h: float = alto_b * clampf(_potencia_swipe_actual, 0.0, 1.0)
-	var col_pot: Color = Color(0.2, 0.92, 0.45, 0.95).lerp(Color(1.0, 0.28, 0.2, 0.98), clampf(_potencia_swipe_actual, 0.0, 1.0))
-	draw_rect(Rect2(origen_barra.x, origen_barra.y + (alto_b - fill_h), ancho_b, fill_h), col_pot, true)
-	draw_rect(rect_bg, Color(0.75, 0.9, 1.0, 0.8), false, 1.5)
+		var ala_izq: Vector2 = pt_punta - dir_punta * 13.0 + perp_punta * 7.5
+		var ala_der: Vector2 = pt_punta - dir_punta * 13.0 - perp_punta * 7.5
+		draw_colored_polygon(PackedVector2Array([pt_punta + dir_punta * 4.0, ala_izq, ala_der]), Color(0.75, 1.0, 0.98, 0.96))
 
 
 func _process(delta: float) -> void:
@@ -424,6 +449,10 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 		
 		ModoHUD.TIRO_LIBRE:
 			_modo_tiro_libre_activo = true
+			_swipe_pos_actual_tl = Vector2.ZERO
+			_dir_salida_swipe_tl = Vector2.ZERO
+			_vel_pico_inicial_swipe_tl = 0.0
+			_puntos_arco_3d_tl.clear()
 			if joystick_base: joystick_base.visible = false
 			if btn_pase: btn_pase.visible = false
 			if btn_hueco: btn_hueco.visible = false
@@ -435,11 +464,16 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 			if label_flecha_tiro_down: label_flecha_tiro_down.visible = false
 			if label_flecha_pase_up: label_flecha_pase_up.visible = false
 			if contenedor_tiro_libre: contenedor_tiro_libre.visible = true
+			queue_redraw()
 	
 	if nuevo_modo != ModoHUD.TIRO_LIBRE:
 		_modo_tiro_libre_activo = false
 		_capturando_swipe_tiro_libre = false
 		_swipe_puntos.clear()
+		_swipe_pos_actual_tl = Vector2.ZERO
+		_dir_salida_swipe_tl = Vector2.ZERO
+		_vel_pico_inicial_swipe_tl = 0.0
+		_puntos_arco_3d_tl.clear()
 		queue_redraw()
 		if contenedor_tiro_libre: contenedor_tiro_libre.visible = false
 		if joystick_base: joystick_base.visible = true
@@ -456,6 +490,10 @@ func conmutar_vista_tiro_libre(es_tactica: bool) -> void:
 	if es_tactica:
 		_capturando_swipe_tiro_libre = false
 		_swipe_puntos.clear()
+		_swipe_pos_actual_tl = Vector2.ZERO
+		_dir_salida_swipe_tl = Vector2.ZERO
+		_vel_pico_inicial_swipe_tl = 0.0
+		_puntos_arco_3d_tl.clear()
 		queue_redraw()
 		if joystick_base: joystick_base.visible = true
 		if btn_pase: btn_pase.visible = true
@@ -1101,17 +1139,30 @@ func _procesar_input_gamepad(delta: float) -> void:
 			if absf(stick_input.x) > 0.20:
 				_comba_swipe_actual = clampf(stick_input.x, -1.0, 1.0)
 		else:
-			# En tiro libre, el stick izquierdo o derecho realiza paneo suave de cámara para apuntar
+			# En tiro libre, el stick izquierdo o derecho realiza paneo horizontal y ajuste vertical de altura
 			var pan_x: float = 0.0
+			var pan_y: float = 0.0
 			for dev: int in dispositivos:
 				var rx: float = Input.get_joy_axis(dev, JOY_AXIS_RIGHT_X)
+				var ry: float = Input.get_joy_axis(dev, JOY_AXIS_RIGHT_Y)
 				if absf(rx) > 0.15:
 					pan_x = rx
+				if absf(ry) > 0.15:
+					pan_y = ry
+				if absf(rx) > 0.15 or absf(ry) > 0.15:
 					break
 			if absf(pan_x) < 0.15 and absf(stick_input.x) > 0.15:
 				pan_x = stick_input.x
+			if absf(pan_y) < 0.15 and absf(stick_input.y) > 0.15:
+				pan_y = stick_input.y
 			if absf(pan_x) > 0.15:
 				_ajustar_paneo_camara_por_angulo(-pan_x * delta * 1.6)
+			if absf(pan_y) > 0.15:
+				var camara_gp: CamaraTransmision = _obtener_camara_transmision()
+				if camara_gp != null:
+					camara_gp.ajustar_altura_tiro_libre(-pan_y * delta * 1.35)
+			if absf(pan_x) > 0.15 or absf(pan_y) > 0.15:
+				queue_redraw()
 	else:
 		if stick_input.length() > 0.15:
 			if not _tocando_joystick:
@@ -1260,7 +1311,7 @@ func _manejar_input_swipe_tiro_libre(event: InputEvent) -> void:
 			if touch.index == _pan_touch_id:
 				_finalizar_paneo_camara_tl(touch.position)
 			elif touch.index == _swipe_touch_id:
-				_finalizar_swipe_tiro_libre()
+				_finalizar_swipe_tiro_libre(touch.position)
 
 	elif event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = event
@@ -1289,7 +1340,7 @@ func _manejar_input_swipe_tiro_libre(event: InputEvent) -> void:
 				if _pan_touch_id == -98:
 					_finalizar_paneo_camara_tl(mb.position)
 				if _swipe_touch_id == -99:
-					_finalizar_swipe_tiro_libre()
+					_finalizar_swipe_tiro_libre(mb.position)
 
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event
@@ -1335,8 +1386,16 @@ func _ajustar_paneo_camara_por_angulo(delta_angulo: float) -> void:
 
 func _actualizar_paneo_camara_tl(pos: Vector2) -> void:
 	var delta_x: float = pos.x - _pan_pos_previa.x
+	var delta_y: float = pos.y - _pan_pos_previa.y
 	_pan_pos_previa = pos
 	_ajustar_paneo_camara_por_angulo(-delta_x * 0.0022)
+	var camara: CamaraTransmision = _obtener_camara_transmision()
+	if camara != null:
+		var view_h: float = maxf(360.0, get_viewport_rect().size.y)
+		camara.ajustar_altura_tiro_libre(-delta_y / (view_h * 0.34))
+	if _capturando_swipe_tiro_libre:
+		_recalcular_metricas_swipe_en_vivo()
+	queue_redraw()
 
 
 func _iniciar_tiro_libre_gamepad() -> void:
@@ -1374,11 +1433,13 @@ func _ejecutar_tiro_libre_gamepad() -> void:
 		if lat_cam.length_squared() > 0.001:
 			vector_lateral = lat_cam.normalized()
 	
-	var comp_vertical_y: float = lerpf(0.08, 0.24, pot_norm)
+	var cam_tl: CamaraTransmision = _obtener_camara_transmision()
+	var factor_alt_gp: float = cam_tl.obtener_factor_altura_tl() if cam_tl != null else 0.58
+	var comp_vertical_y: float = lerpf(0.05, 0.25, clampf(pot_norm * 0.45 + factor_alt_gp * 0.55, 0.05, 1.0))
 	var dir_horiz: Vector3 = (vector_frontal - vector_lateral * (_comba_swipe_actual * 0.20)).normalized()
 	var dir_tiro_3d: Vector3 = Vector3(dir_horiz.x, comp_vertical_y, dir_horiz.z).normalized()
-	
-	_iniciar_secuencia_carrera_tiro_libre(dir_tiro_3d, rapidez_base, _comba_swipe_actual, false)
+
+	_iniciar_secuencia_carrera_tiro_libre(dir_tiro_3d, rapidez_base, _comba_swipe_actual, false, 0.0, 0.60)
 	
 	if barra_potencia:
 		barra_potencia.visible = false
@@ -1401,11 +1462,15 @@ func _iniciar_swipe_tiro_libre(touch_id: int, pos: Vector2) -> void:
 	_capturando_swipe_tiro_libre = true
 	_swipe_puntos.clear()
 	_swipe_puntos.append(pos)
+	_swipe_pos_actual_tl = pos
+	_dir_salida_swipe_tl = Vector2.ZERO
+	_vel_pico_inicial_swipe_tl = 0.0
+	_puntos_arco_3d_tl.clear()
 	_swipe_tiempo_inicio = Time.get_ticks_msec() / 1000.0
 	_potencia_swipe_actual = 0.15
 	_comba_swipe_actual = 0.0
 	if barra_potencia:
-		barra_potencia.visible = true
+		barra_potencia.visible = false
 		barra_potencia.value = _potencia_swipe_actual
 	queue_redraw()
 
@@ -1413,72 +1478,91 @@ func _iniciar_swipe_tiro_libre(touch_id: int, pos: Vector2) -> void:
 func _actualizar_swipe_tiro_libre(pos: Vector2) -> void:
 	if not _capturando_swipe_tiro_libre:
 		return
-	if _swipe_puntos.is_empty() or pos.distance_to(_swipe_puntos[-1]) >= 4.0:
+	if _swipe_puntos.is_empty():
 		_swipe_puntos.append(pos)
+		_swipe_pos_actual_tl = pos
+	if pos.distance_to(_swipe_pos_actual_tl) >= 1.5:
+		_swipe_pos_actual_tl = pos
+		if _swipe_puntos.size() < 24 and pos.distance_to(_swipe_puntos[-1]) >= 4.0:
+			_swipe_puntos.append(pos)
 		_recalcular_metricas_swipe_en_vivo()
 		queue_redraw()
 
 
 func _recalcular_metricas_swipe_en_vivo() -> void:
-	if _swipe_puntos.size() < 2:
+	if _swipe_puntos.is_empty():
 		return
-	var duracion: float = maxf(0.04, (Time.get_ticks_msec() / 1000.0) - _swipe_tiempo_inicio)
-	var longitud_acum: float = 0.0
-	for i: int in range(1, _swipe_puntos.size()):
-		longitud_acum += _swipe_puntos[i].distance_to(_swipe_puntos[i - 1])
-	var vel_px_s: float = longitud_acum / duracion
-	var factor_len: float = clampf(longitud_acum / 260.0, 0.15, 1.0)
-	var factor_vel: float = clampf((vel_px_s - 350.0) / 1850.0, 0.15, 1.0)
-	_potencia_swipe_actual = clampf(factor_len * 0.55 + factor_vel * 0.45, 0.15, 1.0)
-	if barra_potencia:
-		barra_potencia.visible = true
-		barra_potencia.value = _potencia_swipe_actual
-
 	var p0: Vector2 = _swipe_puntos[0]
-	var p1: Vector2 = _swipe_puntos[-1]
+	var p1: Vector2 = _swipe_pos_actual_tl
 	var delta_vec: Vector2 = p1 - p0
 	var cuerda_len: float = delta_vec.length()
-	if cuerda_len > 20.0:
-		var norm_cuerda: Vector2 = Vector2(-delta_vec.y, delta_vec.x) / cuerda_len
-		var max_dist_perp: float = 0.0
-		for p: Vector2 in _swipe_puntos:
-			var d_perp: float = (p - p0).dot(norm_cuerda)
-			if absf(d_perp) > absf(max_dist_perp):
-				max_dist_perp = d_perp
-		var ratio_curva: float = max_dist_perp / cuerda_len
-		# Si la panza del arco se abre a la izquierda (d_perp < 0), el trazo cierra a la derecha (curvatura > 0);
-		# si la panza se abre a la derecha (d_perp > 0), el trazo cierra a la izquierda (curvatura < 0).
-		_comba_swipe_actual = clampf(-ratio_curva * 3.4, -1.0, 1.0) if absf(ratio_curva) > 0.04 else 0.0
+	var t_retenido: float = maxf(0.02, (Time.get_ticks_msec() / 1000.0) - _swipe_tiempo_inicio)
+
+	if t_retenido <= 0.18 and cuerda_len > 12.0:
+		_vel_pico_inicial_swipe_tl = maxf(_vel_pico_inicial_swipe_tl, cuerda_len / t_retenido)
+
+	if cuerda_len < 18.0:
+		_dir_salida_swipe_tl = Vector2.ZERO
+	elif _dir_salida_swipe_tl == Vector2.ZERO and cuerda_len >= 26.0:
+		var dir_cand: Vector2 = delta_vec.normalized()
+		if dir_cand.y > -0.20:
+			dir_cand = Vector2(dir_cand.x, -0.25).normalized()
+		_dir_salida_swipe_tl = dir_cand
+
+	var view_rect: Rect2 = get_viewport_rect()
+	var factor_pos: float = clampf(cuerda_len / maxf(180.0, view_rect.size.y * 0.43), 0.12, 1.0)
+	var factor_vel_ini: float = clampf((_vel_pico_inicial_swipe_tl - 320.0) / 1850.0, 0.12, 1.0)
+	var peso_hold: float = smoothstep(0.16, 0.34, t_retenido)
+	_potencia_swipe_actual = clampf(lerpf(factor_pos * 0.65 + factor_vel_ini * 0.35, factor_pos, peso_hold), 0.12, 1.0)
+	if barra_potencia:
+		barra_potencia.visible = false
+		barra_potencia.value = _potencia_swipe_actual
+
+	if cuerda_len >= 26.0 and _dir_salida_swipe_tl.length_squared() > 0.1:
+		var perp_der: Vector2 = Vector2(-_dir_salida_swipe_tl.y, _dir_salida_swipe_tl.x).normalized()
+		var desvio_perp_px: float = delta_vec.dot(perp_der)
+		var escala_curva_px: float = maxf(78.0, cuerda_len * 0.62)
+		var ratio_curva: float = desvio_perp_px / escala_curva_px
+		_comba_swipe_actual = clampf(ratio_curva * 1.55, -1.0, 1.0) if absf(ratio_curva) > 0.03 else 0.0
+	else:
+		_comba_swipe_actual = 0.0
+
+	if cuerda_len >= 28.0:
+		var eval_vivo: Dictionary = _evaluar_balistica_swipe_tl_partido(delta_vec, _potencia_swipe_actual, _comba_swipe_actual)
+		_puntos_arco_3d_tl = eval_vivo["puntos_3d"] as PackedVector3Array
+	else:
+		_puntos_arco_3d_tl.clear()
 
 
-func _finalizar_swipe_tiro_libre() -> void:
+func _finalizar_swipe_tiro_libre(pos_final: Vector2 = Vector2.ZERO) -> void:
 	if not _capturando_swipe_tiro_libre:
 		return
 	_capturando_swipe_tiro_libre = false
 	_swipe_touch_id = -1
 
-	if _swipe_puntos.size() < 2:
-		var p_tap_unico: Vector2 = _swipe_puntos[0] if not _swipe_puntos.is_empty() else Vector2.ZERO
-		_swipe_puntos.clear()
-		if barra_potencia:
-			barra_potencia.visible = false
-		queue_redraw()
-		if p_tap_unico != Vector2.ZERO:
-			_intentar_pase_tactil_tl(p_tap_unico)
+	if _swipe_puntos.is_empty():
 		return
 
-	var p0: Vector2 = _swipe_puntos[0]
-	var p1: Vector2 = _swipe_puntos[-1]
-	var delta_vec: Vector2 = p1 - p0
-	var len_total: float = delta_vec.length()
+	if pos_final != Vector2.ZERO:
+		_swipe_pos_actual_tl = pos_final
 
-	# Umbral mínimo de trazo (35px): si es menor, se procesa como Toque Corto (Tap) para pase a compañero
-	if len_total < 35.0:
+	var p0: Vector2 = _swipe_puntos[0]
+	var p1: Vector2 = _swipe_pos_actual_tl
+	var delta_vec: Vector2 = p1 - p0
+	var t_retenido_fin: float = (Time.get_ticks_msec() / 1000.0) - _swipe_tiempo_inicio
+
+	# Umbral mínimo de trazo (32px): si es menor en toque rápido (< 0.38s), se procesa como Tap para pase; si mantuvo largo, cancela limpiamente
+	if delta_vec.length() < 32.0:
 		_swipe_puntos.clear()
+		_swipe_pos_actual_tl = Vector2.ZERO
+		_dir_salida_swipe_tl = Vector2.ZERO
+		_vel_pico_inicial_swipe_tl = 0.0
+		_puntos_arco_3d_tl.clear()
 		if barra_potencia:
 			barra_potencia.visible = false
 		queue_redraw()
-		_intentar_pase_tactil_tl(p0)
+		if t_retenido_fin < 0.38:
+			_intentar_pase_tactil_tl(p0)
 		return
 
 	_recalcular_metricas_swipe_en_vivo()
@@ -1646,58 +1730,110 @@ func _ejecutar_pase_al_hueco_tl(sacador: Jugador3D, balon: Balon3D, receptor: Ju
 	return true
 
 
-## Transforma el vector del trazo 2D al espacio del mundo 3D usando el vector frontal (`-camera.global_transform.basis.z`)
-## y el vector lateral (`camera.global_transform.basis.x`) de la cámara activa, respetando la pérdida de velocidad lineal
-## en tiros bombeados y aplicando la mecánica de "Cucharita" (backspin regresivo) si el trazo vertical es muy pronunciado.
-func _procesar_calculo_disparo_swipe(_p0: Vector2, _p1: Vector2, delta_vec: Vector2) -> void:
-	var pot_norm: float = clampf(_potencia_swipe_actual, 0.35, 1.0)
-	var rapidez_base: float = lerpf(14.5, 27.5, pot_norm)
+## Calcula la balística 3D completa para tiros libres en partido 5v5 (altura izq + Swipe & Hold der + arco 3D)
+func _evaluar_balistica_swipe_tl_partido(delta_vec: Vector2, pot_raw: float, comba_raw: float) -> Dictionary:
+	var pot_norm: float = clampf(pot_raw, 0.20, 1.0)
+	var sacador: Jugador3D = _gestor_partido.obtener_sacador_actual() if _gestor_partido else obtener_jugador_activo()
+	var f_pot: float = sacador.factor_stat(sacador.potencia_tiro) if (sacador and "potencia_tiro" in sacador and sacador.has_method("factor_stat")) else 0.68
+	var f_efecto: float = sacador.factor_stat(sacador.efecto) if (sacador and "efecto" in sacador and sacador.has_method("factor_stat")) else 0.65
+	var f_bp: float = sacador.factor_stat(sacador.balon_parado) if (sacador and "balon_parado" in sacador and sacador.has_method("factor_stat")) else 0.65
+	var comba_ajustada: float = comba_raw * lerpf(0.85, 1.28, f_efecto * 0.6 + f_bp * 0.4)
+
+	var cam_tl: CamaraTransmision = _obtener_camara_transmision()
+	var camara: Camera3D = cam_tl if cam_tl != null else (get_viewport().get_camera_3d() if get_viewport() else null)
+	var factor_alt_izq: float = cam_tl.obtener_factor_altura_tl() if cam_tl != null else 0.58
 
 	var view_rect: Rect2 = get_viewport_rect()
-	var desvio_x_norm: float = clampf(delta_vec.x / (view_rect.size.x * 0.32), -1.0, 1.0)
-	var dist_vertical_px: float = maxf(25.0, -delta_vec.y)
-	var altura_norm: float = clampf(dist_vertical_px / (view_rect.size.y * 0.42), 0.05, 1.0)
+	var desvio_x_norm: float = clampf(delta_vec.x / maxf(180.0, view_rect.size.x * 0.34), -1.0, 1.0)
+	var dist_vertical_px: float = maxf(14.0, -delta_vec.y)
+	var altura_swipe_norm: float = clampf(dist_vertical_px / maxf(160.0, view_rect.size.y * 0.42), 0.04, 1.0)
+	var altura_norm: float = clampf(
+		altura_swipe_norm * lerpf(0.32, 1.22, factor_alt_izq) + (factor_alt_izq - 0.58) * 0.38,
+		0.03,
+		1.0
+	)
 
-	# 1. Proyección de los ejes de la cámara activa al mundo 3D: frontal (-basis.z) y lateral (+basis.x)
-	var camara: Camera3D = _obtener_camara_transmision()
-	if camara == null and get_viewport() != null:
-		camara = get_viewport().get_camera_3d()
-	var vector_frontal: Vector3 = Vector3(1.0, 0.0, 0.0)
-	var vector_lateral: Vector3 = Vector3(0.0, 0.0, 1.0)
-	if camara != null and is_instance_valid(camara):
+	var balon: Balon3D = obtener_balon()
+	var pos_b: Vector3 = balon.global_position if (balon != null and is_instance_valid(balon)) else Vector3(10.0, 0.143, 0.0)
+	var delta_x: float = maxf(1.5, 20.0 - pos_b.x)
+
+	var vector_frontal: Vector3 = cam_tl.obtener_direccion_apuntado_tl() if cam_tl != null else Vector3(1.0, 0.0, 0.0)
+	if cam_tl == null and camara != null and is_instance_valid(camara):
 		var frente_cam: Vector3 = -camara.global_transform.basis.z
 		frente_cam.y = 0.0
 		if frente_cam.length_squared() > 0.001:
 			vector_frontal = frente_cam.normalized()
-		var lat_cam: Vector3 = camara.global_transform.basis.x
-		lat_cam.y = 0.0
-		if lat_cam.length_squared() > 0.001:
-			vector_lateral = lat_cam.normalized()
 
-	# 2. Detectar gesto de "Cucharita" (trazo vertical muy pronunciado con elevación de vaselina/pase elevado)
-	var es_cucharita: bool = (altura_norm >= 0.84 and absf(desvio_x_norm) < 0.38 and pot_norm < 0.76)
+	var vector_lateral: Vector3 = Vector3(-vector_frontal.z, 0.0, vector_frontal.x).normalized()
+	if camara != null and is_instance_valid(camara):
+		var lat_c: Vector3 = camara.global_transform.basis.x
+		lat_c.y = 0.0
+		if lat_c.length_squared() > 0.001:
+			vector_lateral = lat_c.normalized()
 
-	# 3. Pérdida de velocidad lineal proporcional a la altura si se ejecuta un tiro bombeado
-	var factor_bombeo: float = clampf((altura_norm - 0.38) / 0.62, 0.0, 1.0)
-	var rapidez_efectiva: float = rapidez_base * lerpf(1.0, 0.80, factor_bombeo)
-	var comp_vertical_y: float = lerpf(0.05, 0.27, altura_norm)
+	var z_apuntado_cam: float = pos_b.z
+	if vector_frontal.x > 0.15:
+		z_apuntado_cam = clampf(pos_b.z + vector_frontal.z * (delta_x / vector_frontal.x), -2.8, 2.8)
+	var target_z_final: float = clampf(z_apuntado_cam + desvio_x_norm * 1.45, -2.55, 2.55)
+	var target_y: float = clampf(lerpf(0.18, 1.90, altura_norm), 0.16, 1.94)
 
-	# 4. Dirección 3D combinando vector frontal, desviación lateral del trazo y apertura inicial de comba
-	var dir_horiz: Vector3 = (
-		vector_frontal
-		+ vector_lateral * (desvio_x_norm * 0.36 - _comba_swipe_actual * 0.16)
-	).normalized()
-	var dir_tiro_3d: Vector3 = Vector3(dir_horiz.x, comp_vertical_y, dir_horiz.z).normalized()
+	var peso_arco_alto: float = smoothstep(0.40, 0.88, altura_norm)
+	var rapidez_raso: float = lerpf(18.5, 24.8, pot_norm * 0.65 + f_pot * 0.35)
+	var rapidez_folha: float = lerpf(15.4, 19.2, pot_norm * 0.60 + f_pot * 0.40)
+	var rapidez_frontal: float = lerpf(rapidez_raso, rapidez_folha, peso_arco_alto)
+	var es_cucharita: bool = (altura_norm >= 0.90 and absf(desvio_x_norm) < 0.32 and pot_norm < 0.65 and factor_alt_izq > 0.72)
 
-	_iniciar_secuencia_carrera_tiro_libre(dir_tiro_3d, rapidez_efectiva, _comba_swipe_actual, es_cucharita)
+	var t_vuelo: float = delta_x / rapidez_frontal
+	var intensidad_folha: float = clampf(peso_arco_alto * lerpf(0.75, 1.15, pot_norm) + absf(comba_ajustada) * 0.28, 0.0, 1.25)
+	var acel_folha_balon: float = balon.aceleracion_folha_seca if (balon != null) else 9.2
+	var caida_extra_folha: float = 0.25 * acel_folha_balon * intensidad_folha * t_vuelo * t_vuelo
 
-	var tw: Tween = create_tween()
-	tw.tween_interval(0.35)
-	tw.tween_callback(func() -> void:
-		_swipe_puntos.clear()
-		if barra_potencia:
-			barra_potencia.visible = false
-		queue_redraw()
+	var masa_b: float = balon.mass if (balon != null and balon.mass > 0.05) else 0.43
+	var spin_b: float = balon.factor_spin if balon != null else 3.85
+	var lambda_b: float = balon.lambda_decaimiento_magnus if (balon != null and balon.lambda_decaimiento_magnus > 0.1) else 2.85
+	var a0_lat: float = (spin_b / masa_b) * comba_ajustada
+	var deflexion_magnus_z: float = a0_lat * ((t_vuelo / lambda_b) - ((1.0 - exp(-lambda_b * t_vuelo)) / (lambda_b * lambda_b)))
+	var target_z_salida: float = target_z_final - deflexion_magnus_z * 0.85
+
+	var g_val: float = 9.8
+	var vy: float = (target_y - pos_b.y + caida_extra_folha) / t_vuelo + 0.5 * g_val * t_vuelo
+	var vz: float = (target_z_salida - pos_b.z) / t_vuelo
+	var vel_vector: Vector3 = Vector3(rapidez_frontal, vy, vz)
+
+	var puntos_3d: PackedVector3Array = PackedVector3Array()
+	var num_muestras: int = 18
+	for i: int in range(num_muestras + 1):
+		var u: float = float(i) / float(num_muestras)
+		var t_m: float = t_vuelo * u
+		var def_m: float = a0_lat * ((t_m / lambda_b) - ((1.0 - exp(-lambda_b * t_m)) / (lambda_b * lambda_b))) * 0.85
+		var y_m: float = maxf(0.14, pos_b.y + vy * t_m - 0.5 * g_val * t_m * t_m - caida_extra_folha * (u * u * u))
+		var pt_base: Vector3 = Vector3(pos_b.x + rapidez_frontal * t_m, y_m, pos_b.z + vz * t_m)
+		puntos_3d.append(pt_base + vector_lateral * def_m)
+
+	return {
+		"dir_tiro_3d": vel_vector.normalized(),
+		"rapidez_efectiva": vel_vector.length(),
+		"comba_ajustada": comba_ajustada,
+		"es_cucharita": es_cucharita,
+		"intensidad_folha": intensidad_folha,
+		"t_vuelo": t_vuelo,
+		"puntos_3d": puntos_3d
+	}
+
+
+## Transforma el vector del trazo 2D al espacio del mundo 3D alineado con la cámara OTS y ejecuta la secuencia de carrera
+func _procesar_calculo_disparo_swipe(_p0: Vector2, _p1: Vector2, delta_vec: Vector2) -> void:
+	var eval: Dictionary = _evaluar_balistica_swipe_tl_partido(delta_vec, _potencia_swipe_actual, _comba_swipe_actual)
+	_puntos_arco_3d_tl = eval["puntos_3d"] as PackedVector3Array
+	queue_redraw()
+
+	_iniciar_secuencia_carrera_tiro_libre(
+		eval["dir_tiro_3d"] as Vector3,
+		float(eval["rapidez_efectiva"]),
+		float(eval["comba_ajustada"]),
+		bool(eval["es_cucharita"]),
+		float(eval["intensidad_folha"]),
+		float(eval["t_vuelo"])
 	)
 
 
@@ -1705,7 +1841,9 @@ func _iniciar_secuencia_carrera_tiro_libre(
 	dir_tiro: Vector3,
 	rapidez_tiro: float,
 	comba: float,
-	es_cucharita: bool = false
+	es_cucharita: bool = false,
+	intensidad_folha: float = 0.0,
+	t_vuelo_estimado: float = 0.60
 ) -> void:
 	var balon: Balon3D = obtener_balon()
 	if balon == null:
@@ -1722,6 +1860,8 @@ func _iniciar_secuencia_carrera_tiro_libre(
 	_impulso_pendiente_tl = dir_tiro * (rapidez_tiro * balon.mass)
 	_comba_pendiente_tl = comba
 	_es_cucharita_pendiente_tl = es_cucharita
+	_intensidad_folha_pendiente_tl = intensidad_folha
+	_t_vuelo_estimado_pendiente_tl = t_vuelo_estimado
 	_tiempo_carrera_tl = 0.0
 	_duracion_carrera_tl = 0.35
 	_en_secuencia_carrera_tl = true
@@ -1779,8 +1919,16 @@ func _aplicar_impacto_post_carrera_tl() -> void:
 		camara.notificar_impacto_tiro_libre()
 
 	var cam_activa: Camera3D = camara if camara != null else (get_viewport().get_camera_3d() if get_viewport() else null)
-	if absf(_comba_pendiente_tl) > 0.04 or _es_cucharita_pendiente_tl:
-		balon.liberar_tiro_libre_swipe(_impulso_pendiente_tl, _comba_pendiente_tl, 0, cam_activa, _es_cucharita_pendiente_tl)
+	if absf(_comba_pendiente_tl) > 0.04 or _es_cucharita_pendiente_tl or _intensidad_folha_pendiente_tl > 0.02:
+		balon.liberar_tiro_libre_swipe(
+			_impulso_pendiente_tl,
+			_comba_pendiente_tl,
+			0,
+			cam_activa,
+			_es_cucharita_pendiente_tl,
+			_intensidad_folha_pendiente_tl,
+			_t_vuelo_estimado_pendiente_tl
+		)
 	else:
 		balon.liberar(_impulso_pendiente_tl, 0, false)
 
