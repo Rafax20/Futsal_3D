@@ -124,6 +124,14 @@ func cargar_entrenamiento_corner() -> void:
 	get_tree().change_scene_to_file("res://scenes/EntrenamientoCorner.tscn")
 
 
+func cargar_entrenamiento_penales() -> void:
+	modo_juego_actual = ModoJuego.PARTIDO_OFICIAL
+	partido_en_curso = false
+	reloj_neto_activo = false
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://scenes/EntrenamientoPenales.tscn")
+
+
 ## Avanza al segundo tiempo reiniciando el reloj del periodo (20:00), faltas acumuladas y tiempos muertos
 func iniciar_segundo_tiempo() -> void:
 	periodo_actual = 2

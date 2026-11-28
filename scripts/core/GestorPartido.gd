@@ -22,7 +22,8 @@ enum EstadoPartido {
 	GOL,
 	## Estado pasivo del modo Entrenamiento: el gestor solo publica la posesión (HUD Ataque/Defensa)
 	## y no aplica entrada de equipos, reloj, regla de 4 s, 5 m ni faltas (las gestiona el wrapper de entrenamiento).
-	ENTRENAMIENTO
+	ENTRENAMIENTO,
+	TIRO_PENAL
 }
 
 signal estado_cambiado(nuevo: EstadoPartido)
@@ -98,6 +99,16 @@ var color_rect_fade: ColorRect = null
 var _canvas_layer_fade: CanvasLayer = null
 var _posicionamiento_falta_completado: bool = false
 var _reiniciando_jugada_ofensiva: bool = false
+
+var _t_penal_ia_pausa: float = 0.0
+var _en_carrera_penal_ia: bool = false
+var _t_penal_ia_carrera: float = 0.0
+var _duracion_penal_ia_carrera: float = 0.92
+var _pos_ini_carrera_penal_ia: Vector3 = Vector3.ZERO
+var _pos_fin_carrera_penal_ia: Vector3 = Vector3.ZERO
+var _impulso_penal_ia: Vector3 = Vector3.ZERO
+var _penal_ia_lanzador: Jugador3D = null
+var _penal_ia_pie_apoyo_notificado: bool = false
 
 
 func _ready() -> void:
@@ -248,6 +259,56 @@ func es_tiro_libre_activo() -> bool:
 ## Retorna true si hay un saque de esquina en curso
 func es_corner_activo() -> bool:
 	return estado == EstadoPartido.SAQUE_ESQUINA
+
+
+## Retorna true si hay un tiro penal de 6m en curso
+func es_penal_activo() -> bool:
+	return estado == EstadoPartido.TIRO_PENAL
+
+
+func _es_posicion_area_penal_rival(pos: Vector3, equipo_atacante: int) -> bool:
+	if equipo_atacante == 0:
+		return pos.x >= 13.95 and absf(pos.z) <= 3.65
+	return pos.x <= -13.95 and absf(pos.z) <= 3.65
+
+
+func cambiar_lanzador_penal() -> Jugador3D:
+	if estado != EstadoPartido.TIRO_PENAL or _equipo_sacador != 0 or not _esperando_toque:
+		return _sacador_actual
+	var candidatos: Array[Jugador3D] = []
+	for n: Node in get_tree().get_nodes_in_group("equipo_local"):
+		var j: Jugador3D = n as Jugador3D
+		if j != null and is_instance_valid(j) and not j.esta_expulsado and j.posicion_tactica != "PORTERO":
+			candidatos.append(j)
+	if candidatos.is_empty():
+		return _sacador_actual
+	var idx_actual: int = candidatos.find(_sacador_actual)
+	var nuevo_ejecutor: Jugador3D = candidatos[(idx_actual + 1) % candidatos.size()]
+	if nuevo_ejecutor == _sacador_actual:
+		return _sacador_actual
+
+	var pos_balon_plana: Vector3 = Vector3(_pos_saque.x, 0.0, _pos_saque.z)
+	var dir_arco: Vector3 = Vector3(1.0, 0.0, 0.0)
+	var vec_der: Vector3 = Vector3(0.0, 0.0, 1.0)
+	if _sacador_actual != null and is_instance_valid(_sacador_actual):
+		_sacador_actual.fijar_en_saque(false)
+		_sacador_actual.soltar_posesion()
+		_sacador_actual.global_position = Vector3(11.6, 0.0, -4.5 + float(maxi(0, idx_actual)) * 2.5)
+		_sacador_actual.velocity = Vector3.ZERO
+
+	_sacador_actual = nuevo_ejecutor
+	if _balon != null:
+		_balon.configurar_saque_reglamentario(_pos_saque, nuevo_ejecutor, false)
+	var pos_anclaje: Vector3 = pos_balon_plana - dir_arco * 1.55 - vec_der * 0.72
+	pos_anclaje.y = 0.0
+	nuevo_ejecutor.fijar_en_saque(true, pos_anclaje)
+	nuevo_ejecutor.rotation.y = atan2(-dir_arco.x, -dir_arco.z)
+	nuevo_ejecutor.velocity = Vector3.ZERO
+	if _balon != null:
+		nuevo_ejecutor.tomar_posesion(_balon)
+		nuevo_ejecutor._tiempo_inmunidad_robo = t_timeout_saque + 3.0
+	_asignar_control_exclusivo(nuevo_ejecutor)
+	return nuevo_ejecutor
 
 
 func obtener_nombre_rutina_corner() -> String:
@@ -417,6 +478,10 @@ func _physics_process(delta: float) -> void:
 	# Aplicar continuamente la distancia reglamentaria de 5.0 metros en balón parado
 	if estado == EstadoPartido.DOBLE_PENALTI:
 		_mantener_despeje_doble_penalti()
+	elif estado == EstadoPartido.TIRO_PENAL:
+		_mantener_despeje_penal()
+		if _equipo_sacador == 1 and _esperando_toque and not esperando_pitazo_arbitro and not _en_cinematica_falta:
+			_procesar_penal_ia(delta)
 	elif estado == EstadoPartido.TIRO_LIBRE:
 		_mantener_barrera_tiro_libre()
 	else:
@@ -1362,8 +1427,11 @@ func _on_fade_punto_negro() -> void:
 	var equipo_favorecido: int = int(_datos_falta_pendiente.get("equipo_favorecido", 0))
 	var total_faltas: int = int(_datos_falta_pendiente.get("total_faltas", 1))
 
-	# 1. Posicionar el balón en el punto de infracción, ubicar barrera a 5m y lanzador
-	if total_faltas >= 6:
+	# 1. Posicionar el balón en el punto de infracción, ubicar barrera a 5m, penalti 6m o doble penalti 10m
+	var es_penal_area: bool = _es_posicion_area_penal_rival(pos_falta, equipo_favorecido)
+	if es_penal_area:
+		iniciar_tiro_penal(equipo_favorecido)
+	elif total_faltas >= 6:
 		iniciar_doble_penalti(equipo_favorecido, total_faltas, pos_falta)
 	else:
 		var pos_tl: Vector3 = Vector3(clampf(pos_falta.x, -14.0, 14.0), 0.25, clampf(pos_falta.z, -8.5, 8.5))
@@ -1383,7 +1451,16 @@ func _on_fade_punto_negro() -> void:
 	var dist_al_arco: float = Vector2(_pos_saque.x, _pos_saque.z).distance_to(Vector2(pos_arco_rival.x, pos_arco_rival.z))
 	var es_tiro_peligroso: bool = (dist_al_arco <= 15.0 or total_faltas >= 6)
 
-	if equipo_favorecido == 0 and es_tiro_peligroso:
+	if es_penal_area:
+		_en_ataque_local_actual = (equipo_favorecido == 0)
+		_equipo_poseedor_actual = equipo_favorecido
+		posesion_cambiada.emit(_en_ataque_local_actual, equipo_favorecido)
+		if cam:
+			cam.activar_camara_penal(_pos_saque, pos_arco_rival, true)
+			cam.aplicar_lod_bias_personajes(0.0)
+		if hud and hud.touch_controls:
+			hud.touch_controls.actualizar_modo(TouchControls.ModoHUD.PENAL_LANZADOR if equipo_favorecido == 0 else TouchControls.ModoHUD.PENAL_PORTERO)
+	elif equipo_favorecido == 0 and es_tiro_peligroso:
 		# Falta favorable al usuario (Local) en zona peligrosa o doble penalti: cámara de tiro libre y alto detalle LOD
 		_en_ataque_local_actual = true
 		_equipo_poseedor_actual = 0
@@ -1425,7 +1502,8 @@ func _on_fade_completado() -> void:
 
 	var hud: HUDPartido = _obtener_hud_partido()
 	if hud:
-		hud.mostrar_anuncio("COLOCANDO BARRERA... PREPÁRATE", 2.0)
+		var aviso_prep: String = "¡TIRO PENAL DESDE 6 METROS! PREPÁRATE" if estado == EstadoPartido.TIRO_PENAL else "COLOCANDO BARRERA... PREPÁRATE"
+		hud.mostrar_anuncio(aviso_prep, 2.0)
 		if hud.touch_controls:
 			hud.touch_controls.visible = true
 		hud.mostrar_boton_omitir(true)
@@ -1454,7 +1532,7 @@ func _autorizar_saque_tiro_libre() -> void:
 		if j and is_instance_valid(j) and not j.esta_expulsado:
 			j.set_congelado(false)
 
-	if estado != EstadoPartido.TIRO_LIBRE and estado != EstadoPartido.DOBLE_PENALTI:
+	if estado != EstadoPartido.TIRO_LIBRE and estado != EstadoPartido.DOBLE_PENALTI and estado != EstadoPartido.TIRO_PENAL:
 		return
 
 	if _sacador_actual != null and is_instance_valid(_sacador_actual):
@@ -1657,8 +1735,14 @@ func sancionar_mano_barrera(infractor: Jugador3D, pos_infraccion: Vector3, es_pe
 
 	if es_penal:
 		_emitir_anuncio_hud("¡MANO EN LA BARRERA! ¡PENALTI SANCIONADO!")
-		var x_penal: float = 14.0 if eq_favorecido == 0 else -14.0
-		iniciar_reanudacion(EstadoPartido.TIRO_LIBRE, Vector3(x_penal, 0.25, 0.0), eq_favorecido, false)
+		iniciar_tiro_penal(eq_favorecido)
+		var cam_p: CamaraTransmision = _obtener_camara_transmision()
+		var pos_arco_p: Vector3 = Vector3(20.0 if eq_favorecido == 0 else -20.0, 0.0, 0.0)
+		if cam_p:
+			cam_p.activar_camara_penal(_pos_saque, pos_arco_p, false)
+		var hud_p: HUDPartido = _obtener_hud_partido()
+		if hud_p and hud_p.touch_controls:
+			hud_p.touch_controls.actualizar_modo(TouchControls.ModoHUD.PENAL_LANZADOR if eq_favorecido == 0 else TouchControls.ModoHUD.PENAL_PORTERO)
 	else:
 		_emitir_anuncio_hud("¡MANO EN LA BARRERA! TIRO LIBRE DIRECTO")
 		iniciar_reanudacion(EstadoPartido.TIRO_LIBRE, pos_infraccion, eq_favorecido, false)
@@ -1795,6 +1879,182 @@ func _mantener_despeje_doble_penalti() -> void:
 		idx_fila += 1
 
 
+## Configura el duelo oficial de Tiro Penal desde el punto de 6 metros (FIFA Futsal)
+func iniciar_tiro_penal(equipo_ejecutor: int) -> void:
+	if _balon == null:
+		_conectar_balon()
+
+	_sancionando_4s = false
+	_equipo_sacador = equipo_ejecutor
+	es_tiro_indirecto = false
+	toques_en_jugada = 0
+	_defensores_barrera_tl.clear()
+	_posiciones_barrera_tl.clear()
+	_en_carrera_penal_ia = false
+	_t_penal_ia_pausa = 0.0
+	_t_penal_ia_carrera = 0.0
+	_penal_ia_lanzador = null
+	_penal_ia_pie_apoyo_notificado = false
+	_cambiar_estado(EstadoPartido.TIRO_PENAL)
+
+	var pos_arco_rival: Vector3 = Vector3(20.0 if equipo_ejecutor == 0 else -20.0, 0.0, 0.0)
+	_pos_saque = Vector3(14.0 if equipo_ejecutor == 0 else -14.0, 0.143, 0.0)
+	_emitir_anuncio_hud("¡TIRO PENAL! 6 METROS")
+
+	var todos: Array[Node] = get_tree().get_nodes_in_group("jugadores_futsal")
+	for n: Node in todos:
+		var j_limpio: Jugador3D = n as Jugador3D
+		if j_limpio:
+			j_limpio.establecer_pose_barrera(false)
+			j_limpio.fijar_en_saque(false)
+			j_limpio.soltar_posesion()
+			j_limpio.configurar_guardia_penal_arquero(false)
+			if esperando_pitazo_arbitro or _en_cinematica_falta:
+				j_limpio.set_congelado(true)
+				j_limpio.velocity = Vector3.ZERO
+
+	var ejecutor: Jugador3D = _obtener_sacador_centro(equipo_ejecutor)
+	var portero_rival: Jugador3D = _obtener_portero(1 if equipo_ejecutor == 0 else 0)
+	_sacador_actual = ejecutor
+
+	if _balon:
+		_balon.configurar_saque_reglamentario(_pos_saque, ejecutor, false)
+
+	_mantener_despeje_penal()
+
+	var pos_balon_plana: Vector3 = Vector3(_pos_saque.x, 0.0, _pos_saque.z)
+	var dir_arco: Vector3 = (pos_arco_rival - pos_balon_plana).normalized()
+	if dir_arco.length_squared() < 0.01:
+		dir_arco = Vector3(1.0 if equipo_ejecutor == 0 else -1.0, 0.0, 0.0)
+	var vec_derecha_p: Vector3 = Vector3(-dir_arco.z, 0.0, dir_arco.x).normalized()
+
+	if portero_rival != null:
+		var pos_gk_linea: Vector3 = Vector3(19.72 if equipo_ejecutor == 0 else -19.72, 0.0, 0.0)
+		portero_rival.configurar_guardia_penal_arquero(true, pos_gk_linea, pos_balon_plana)
+
+	if ejecutor != null:
+		var pos_anclaje: Vector3 = pos_balon_plana - dir_arco * 1.55 - vec_derecha_p * 0.72
+		pos_anclaje.y = 0.0
+		ejecutor.fijar_en_saque(true, pos_anclaje)
+		ejecutor.rotation.y = atan2(-dir_arco.x, -dir_arco.z)
+		ejecutor.velocity = Vector3.ZERO
+		if esperando_pitazo_arbitro or _en_cinematica_falta:
+			ejecutor.set_congelado(true)
+		if _balon:
+			ejecutor.tomar_posesion(_balon)
+			ejecutor._tiempo_inmunidad_robo = t_timeout_saque + 3.0
+
+		if equipo_ejecutor == 0:
+			_asignar_control_exclusivo(ejecutor)
+		else:
+			if portero_rival != null:
+				_asignar_control_exclusivo(portero_rival)
+			_penal_ia_lanzador = ejecutor
+			_pos_ini_carrera_penal_ia = pos_anclaje
+			_pos_fin_carrera_penal_ia = pos_balon_plana - dir_arco * 0.40 - vec_derecha_p * 0.16
+			var z_obj_ia: float = randf_range(-1.32, 1.32)
+			var y_obj_ia: float = lerpf(0.24, 1.80, randf())
+			var rapidez_ia: float = randf_range(19.5, 25.0)
+			var obj_arco_ia: Vector3 = Vector3(-20.0, y_obj_ia, z_obj_ia)
+			var dist_h_ia: float = Vector2(obj_arco_ia.x - _pos_saque.x, obj_arco_ia.z - _pos_saque.z).length()
+			var t_v_ia: float = clampf(dist_h_ia / maxf(1.0, rapidez_ia), 0.24, 0.58)
+			var vx_ia: float = (obj_arco_ia.x - _pos_saque.x) / t_v_ia
+			var vz_ia: float = (obj_arco_ia.z - _pos_saque.z) / t_v_ia
+			var vy_ia: float = (obj_arco_ia.y - _pos_saque.y) / t_v_ia + 0.5 * 9.8 * t_v_ia
+			var masa_b_ia: float = _balon.mass if (_balon != null and _balon.mass > 0.05) else 0.43
+			_impulso_penal_ia = Vector3(vx_ia, vy_ia, vz_ia) * masa_b_ia
+			_t_penal_ia_pausa = 0.65
+			_t_penal_ia_carrera = 0.0
+
+	_esperando_toque = true
+	_timer_timeout = t_timeout_saque
+
+
+func _mantener_despeje_penal() -> void:
+	var todos: Array[Node] = get_tree().get_nodes_in_group("jugadores_futsal")
+	var signo_ataque: float = 1.0 if _equipo_sacador == 0 else -1.0
+	var x_detras: float = _pos_saque.x - signo_ataque * (distancia_barrera_futsal + 0.45)
+	x_detras = clampf(x_detras, -12.8, 12.8)
+	var pos_balon_plana: Vector3 = Vector3(_pos_saque.x, 0.0, _pos_saque.z)
+	var idx_fila: int = 0
+	for n: Node in todos:
+		var j: Jugador3D = n as Jugador3D
+		if j == null or j == _sacador_actual or j.esta_expulsado:
+			continue
+		if j.posicion_tactica == "PORTERO":
+			continue
+		j.establecer_pose_barrera(false)
+		var pos_j_plana: Vector3 = Vector3(j.global_position.x, 0.0, j.global_position.z)
+		var invadiendo_zona: bool = (_equipo_sacador == 0 and pos_j_plana.x > 12.6) or (_equipo_sacador == 1 and pos_j_plana.x < -12.6)
+		var dist_al_balon: float = pos_j_plana.distance_to(pos_balon_plana)
+		if invadiendo_zona or dist_al_balon < distancia_barrera_futsal:
+			var z_lat: float = -7.2 + float(idx_fila % 5) * 3.6
+			j.global_position = Vector3(x_detras, 0.0, z_lat)
+			j.velocity = Vector3.ZERO
+		idx_fila += 1
+
+
+func _procesar_penal_ia(delta: float) -> void:
+	if _penal_ia_lanzador == null or not is_instance_valid(_penal_ia_lanzador):
+		return
+	if not _en_carrera_penal_ia:
+		_t_penal_ia_pausa -= delta
+		if _t_penal_ia_pausa <= 0.0:
+			_en_carrera_penal_ia = true
+			_t_penal_ia_carrera = 0.0
+			_penal_ia_lanzador._en_carrera_tiro_libre = true
+		return
+
+	_t_penal_ia_carrera += delta
+	var progreso: float = clampf(_t_penal_ia_carrera / _duracion_penal_ia_carrera, 0.0, 1.0)
+	var cam_ia: CamaraTransmision = _obtener_camara_transmision()
+	if cam_ia != null:
+		cam_ia.actualizar_dolly_carrera_tl(progreso)
+
+	var d_base: Vector3 = (_pos_fin_carrera_penal_ia - _pos_ini_carrera_penal_ia)
+	d_base.y = 0.0
+	var curva_lat: Vector3 = Vector3.ZERO
+	if d_base.length_squared() > 0.01:
+		var d_n: Vector3 = d_base.normalized()
+		var perp: Vector3 = Vector3(-d_n.z, 0.0, d_n.x)
+		curva_lat = -perp * sin(progreso * PI) * 0.24
+	var pos_interp: Vector3 = _pos_ini_carrera_penal_ia.lerp(_pos_fin_carrera_penal_ia, progreso) + curva_lat
+	_penal_ia_lanzador._pos_anclaje_saque = pos_interp
+	_penal_ia_lanzador.global_position = pos_interp
+	var mira: Vector3 = _pos_fin_carrera_penal_ia - pos_interp
+	mira.y = 0.0
+	if mira.length_squared() > 0.002 and progreso < 0.80:
+		_penal_ia_lanzador.rotation.y = lerp_angle(_penal_ia_lanzador.rotation.y, atan2(-mira.x, -mira.z), clampf(delta * 10.0, 0.0, 1.0))
+
+	if progreso >= 0.72 and _penal_ia_lanzador._t_anim_patada <= 0.0:
+		_penal_ia_lanzador._en_carrera_tiro_libre = false
+		_penal_ia_lanzador._t_anim_patada = 0.28
+
+	if not _penal_ia_pie_apoyo_notificado and progreso >= 0.84:
+		_penal_ia_pie_apoyo_notificado = true
+		var hud_p: HUDPartido = _obtener_hud_partido()
+		if hud_p != null and hud_p.touch_controls != null and hud_p.touch_controls.has_method("notificar_pie_apoyo_penal_rival"):
+			hud_p.touch_controls.notificar_pie_apoyo_penal_rival()
+
+	if progreso >= 1.0:
+		_ejecutar_impacto_penal_ia()
+
+
+func _ejecutar_impacto_penal_ia() -> void:
+	_en_carrera_penal_ia = false
+	if _penal_ia_lanzador != null and is_instance_valid(_penal_ia_lanzador):
+		_penal_ia_lanzador._en_carrera_tiro_libre = false
+		_penal_ia_lanzador._en_posicion_saque = false
+		_penal_ia_lanzador._t_anim_patada = 0.28
+		_penal_ia_lanzador.soltar_posesion()
+		var dir_imp: Vector3 = _impulso_penal_ia.normalized() if _impulso_penal_ia.length_squared() > 0.01 else Vector3(-1.0, 0.0, 0.0)
+		_penal_ia_lanzador.rotation.y = atan2(-dir_imp.x, -dir_imp.z)
+		_penal_ia_lanzador.velocity = Vector3.ZERO
+	if _balon != null and is_instance_valid(_balon):
+		_balon.sacador_autorizado = null
+		_balon.liberar(_impulso_penal_ia, 1, false)
+
+
 # ==============================================================================
 # 4. REGLA DE LOS 4 SEGUNDOS (PÉRDIDA DE POSESIÓN POR DEMORA EN EL SAQUE)
 # ==============================================================================
@@ -1815,13 +2075,17 @@ func _sancionar_regla_4_segundos() -> void:
 	if _sacador_actual and is_instance_valid(_sacador_actual):
 		_sacador_actual.fijar_en_saque(false)
 		_sacador_actual.soltar_posesion()
+	for n_gp: Node in get_tree().get_nodes_in_group("jugadores_futsal"):
+		var j_gp: Jugador3D = n_gp as Jugador3D
+		if j_gp != null and is_instance_valid(j_gp):
+			j_gp.configurar_guardia_penal_arquero(false)
 	
 	if estado_previo == EstadoPartido.SAQUE_META:
 		# Si el portero demora más de 4s: tiro libre indirecto para el rival al borde del área de 6m
 		_emitir_anuncio_hud("¡TIEMPO AGOTADO (4S) DEL PORTERO! TIRO LIBRE INDIRECTO RIVAL")
 		var x_borde_area: float = -13.8 if equipo_infractor == 0 else 13.8
 		iniciar_reanudacion(EstadoPartido.TIRO_LIBRE, Vector3(x_borde_area, 0.25, 0.0), equipo_beneficiado, true)
-	elif estado_previo == EstadoPartido.TIRO_LIBRE or estado_previo == EstadoPartido.DOBLE_PENALTI:
+	elif estado_previo == EstadoPartido.TIRO_LIBRE or estado_previo == EstadoPartido.DOBLE_PENALTI or estado_previo == EstadoPartido.TIRO_PENAL:
 		# En tiro libre: si vence la cuenta de 4s, se concede tiro libre indirecto al equipo rival en el mismo punto
 		_emitir_anuncio_hud("¡TIEMPO AGOTADO (4S)! TIRO LIBRE INDIRECTO RIVAL")
 		iniciar_reanudacion(EstadoPartido.TIRO_LIBRE, pos_anterior, equipo_beneficiado, true)
@@ -2019,6 +2283,12 @@ func _on_balon_liberado() -> void:
 func _finalizar_reanudacion() -> void:
 	esperando_pitazo_arbitro = false
 	_en_cinematica_falta = false
+	var era_penal: bool = (estado == EstadoPartido.TIRO_PENAL)
+	var era_corner: bool = (estado == EstadoPartido.SAQUE_ESQUINA)
+	_en_carrera_penal_ia = false
+	_t_penal_ia_pausa = 0.0
+	_penal_ia_lanzador = null
+	_penal_ia_pie_apoyo_notificado = false
 	if _tween_cinematica != null and _tween_cinematica.is_valid():
 		_tween_cinematica.kill()
 	if _esperando_toque or (estado != EstadoPartido.EN_JUEGO and estado != EstadoPartido.ENTRADA_EQUIPOS and estado != EstadoPartido.TIEMPO_MUERTO):
@@ -2036,6 +2306,7 @@ func _finalizar_reanudacion() -> void:
 			var j: Jugador3D = n as Jugador3D
 			if j and is_instance_valid(j) and not j.esta_expulsado:
 				j.fijar_en_saque(false)
+				j.configurar_guardia_penal_arquero(false)
 				j.set_physics_process(true)
 				j.es_opcion_de_pase = true
 				if j._congelado:
@@ -2048,10 +2319,15 @@ func _finalizar_reanudacion() -> void:
 		# Restaurar cámara principal de transmisión y LOD reglamentario
 		var cam_fin: CamaraTransmision = _obtener_camara_transmision()
 		if cam_fin != null and is_instance_valid(cam_fin):
-			var dur_cam_fin: float = 0.24 if estado == EstadoPartido.SAQUE_ESQUINA else 0.75
-			cam_fin.regresar_a_broadcast(dur_cam_fin)
-			cam_fin.make_current()
-			cam_fin.aplicar_lod_bias_personajes(1.0)
+			if era_penal:
+				cam_fin.notificar_impacto_penal()
+				cam_fin.make_current()
+				cam_fin.aplicar_lod_bias_personajes(0.0)
+			else:
+				var dur_cam_fin: float = 0.24 if era_corner else 0.75
+				cam_fin.regresar_a_broadcast(dur_cam_fin)
+				cam_fin.make_current()
+				cam_fin.aplicar_lod_bias_personajes(1.0)
 		
 		_cambiar_estado(EstadoPartido.EN_JUEGO)
 

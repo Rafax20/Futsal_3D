@@ -351,6 +351,7 @@ var _tiempo_dive_activo: float = 0.0
 var _velocidad_dive_actual: float = 0.0
 var _lado_dive: float = 0.0
 var _target_z_dive: float = 0.0
+var en_duelo_penal_arquero: bool = false
 
 # Ángulos interpolados para animación esqueletal humanoide
 var _ang_pierna_izq_x: float = 0.0
@@ -726,7 +727,7 @@ func _actualizar_pose_esqueleto_arquero(delta: float) -> void:
 	
 	if tiene_balon_en_manos or _estado == EstadoJugador.ESTADO_PORTERO_MANOS:
 		pose_arquero_actual = PoseArquero.MANOS_SEGURAS
-	elif _t_anim_atajada <= 0.20 and _t_bloqueo_recuperacion_suelo > 0.0 and (pose_arquero_actual in [PoseArquero.CAIDA_LATERAL, PoseArquero.DESPLIEGUE_L, PoseArquero.LA_CRUZ, PoseArquero.INCORPORACION_SUELO]):
+	elif _t_anim_atajada <= 0.20 and _t_bloqueo_recuperacion_suelo > 0.0 and (pose_arquero_actual in [PoseArquero.CAIDA_LATERAL, PoseArquero.DESPLIEGUE_L, PoseArquero.LA_CRUZ, PoseArquero.ESTIRADA_ALTA, PoseArquero.INCORPORACION_SUELO]):
 		pose_arquero_actual = PoseArquero.INCORPORACION_SUELO
 	elif _t_anim_atajada <= 0.0 and _t_bloqueo_recuperacion_suelo <= 0.0 and not _en_achique_cruz_k:
 		pose_arquero_actual = PoseArquero.GUARDIA_BAJA
@@ -766,7 +767,8 @@ func _actualizar_pose_esqueleto_arquero(delta: float) -> void:
 				_aplicar_rotacion_hueso_slerp(_idx_left_forearm, _rest_left_forearm, Vector3(0.10, 0.0, 0.45), f)
 				_aplicar_rotacion_hueso_slerp(_idx_right_forearm, _rest_right_forearm, Vector3(0.10, 0.0, -0.45), f)
 			else:
-				_aplicar_posicion_hips_lerp(Vector3(0.0, -0.16, 0.0), f)
+				var bote_penal: float = absf(sin(_fase_carrera * 2.2)) * 0.055 if en_duelo_penal_arquero else 0.0
+				_aplicar_posicion_hips_lerp(Vector3(0.0, -0.18 + bote_penal if en_duelo_penal_arquero else -0.16, 0.0), f)
 				_aplicar_rotacion_hueso_slerp(_idx_hips, _rest_hips, Vector3.ZERO, f)
 				_aplicar_rotacion_hueso_slerp(_idx_spine, _rest_spine, Vector3(deg_to_rad(12.0), 0.0, 0.0), f)
 				_aplicar_rotacion_hueso_slerp(_idx_spine1, _rest_spine1, Vector3(deg_to_rad(8.0), 0.0, 0.0), f)
@@ -1823,9 +1825,9 @@ func _physics_process(delta: float) -> void:
 	if posicion_tactica == "PORTERO":
 		global_position.z = clampf(global_position.z, -2.10, 2.10)
 		if equipo == Equipo.LOCAL:
-			global_position.x = clampf(global_position.x, -19.85, -16.50)
+			global_position.x = clampf(global_position.x, -19.88, -14.85)
 		else:
-			global_position.x = clampf(global_position.x, 16.50, 19.85)
+			global_position.x = clampf(global_position.x, 14.85, 19.88)
 	else:
 		if _en_posicion_saque:
 			global_position.x = clampf(global_position.x, -21.3, 21.3)
@@ -1876,6 +1878,12 @@ func _physics_process(delta: float) -> void:
 
 			_aplicar_movimiento(delta)
 	
+	if en_duelo_penal_arquero and not _arquero_en_compromiso_suelo():
+		_fase_carrera += delta * 5.2
+		_direccion_deseada = Vector3.ZERO
+		velocity.x = 0.0
+		velocity.z = 0.0
+	
 	if _en_posicion_saque:
 		_pos_anclaje_saque.y = 0.0
 		global_position = _pos_anclaje_saque
@@ -1890,9 +1898,9 @@ func _physics_process(delta: float) -> void:
 		if posicion_tactica == "PORTERO":
 			global_position.z = clampf(global_position.z, -2.10, 2.10)
 			if equipo == Equipo.LOCAL:
-				global_position.x = clampf(global_position.x, -19.85, -16.50)
+				global_position.x = clampf(global_position.x, -19.88, -14.85)
 			else:
-				global_position.x = clampf(global_position.x, 16.50, 19.85)
+				global_position.x = clampf(global_position.x, 14.85, 19.88)
 	
 	# Captura proactiva del balón libre
 	_chequear_proximidad_balon()
@@ -4056,6 +4064,12 @@ func _comportamiento_portero(delta: float, pos_balon: Vector3, balon: Balon3D) -
 		velocity.z = move_toward(velocity.z, 0.0, 15.0 * delta)
 		return
 	
+	if en_duelo_penal_arquero and _tiempo_dive_activo <= 0.0 and _t_anim_atajada <= 0.0 and _t_bloqueo_recuperacion_suelo <= 0.0:
+		pose_arquero_actual = PoseArquero.GUARDIA_BAJA
+		_direccion_deseada = Vector3.ZERO
+		sprint_activo = false
+		return
+	
 	var linea_meta_x: float = -19.4 if equipo == Equipo.LOCAL else 19.4
 	var dist_al_balon: float = global_position.distance_to(pos_balon)
 	var vel_balon: Vector3 = balon.linear_velocity
@@ -4219,6 +4233,89 @@ func _comportamiento_portero(delta: float, pos_balon: Vector3, balon: Balon3D) -
 	_direccion_deseada = delta_pos.normalized() if delta_pos.length() > 0.18 else Vector3.ZERO
 
 
+## Posiciona y activa al arquero en duelo de tiro penal sobre la línea de meta
+func configurar_guardia_penal_arquero(activo: bool, pos_guardia: Vector3 = Vector3.ZERO, pos_balon_penal: Vector3 = Vector3.ZERO) -> void:
+	en_duelo_penal_arquero = activo
+	if activo:
+		_en_achique_cruz_k = false
+		_tiempo_dive_activo = 0.0
+		_velocidad_dive_actual = 0.0
+		_lado_dive = 0.0
+		_t_anim_atajada = 0.0
+		_t_bloqueo_recuperacion_suelo = 0.0
+		pose_arquero_actual = PoseArquero.GUARDIA_BAJA
+		global_position = Vector3(pos_guardia.x, 0.0, pos_guardia.z)
+		velocity = Vector3.ZERO
+		_direccion_deseada = Vector3.ZERO
+		var dir_m: Vector3 = Vector3(pos_balon_penal.x - global_position.x, 0.0, pos_balon_penal.z - global_position.z)
+		if dir_m.length_squared() > 0.01:
+			dir_m = dir_m.normalized()
+			rotation.y = atan2(-dir_m.x, -dir_m.z)
+
+
+## Dispara la estirada pre-comprometida o reactiva del arquero en duelo de penal (`nivel_altura`: 0=bajo, 1=medio, 2=escuadra)
+func ejecutar_estirada_penal(dir_z_mundo: float, nivel_altura: int, potencia_alcance: float = 1.0) -> void:
+	if not (es_arquero or posicion_tactica == "PORTERO"):
+		return
+	_en_achique_cruz_k = false
+	var eje_izq_anat: Vector3 = -global_transform.basis.x
+	eje_izq_anat.y = 0.0
+	var proy_izq: float = Vector3(0.0, 0.0, dir_z_mundo).dot(eje_izq_anat)
+	_lado_pose_arquero = 1.0 if proy_izq >= 0.0 else -1.0
+	_lado_atajada = _lado_pose_arquero
+
+	if absf(dir_z_mundo) < 0.15:
+		_lado_dive = 0.0
+		_velocidad_dive_actual = 0.0
+		_tiempo_dive_activo = 0.28
+		_target_z_dive = global_position.z
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if nivel_altura >= 2:
+			pose_arquero_actual = PoseArquero.ESTIRADA_ALTA
+			_tipo_atajada_actual = EstadoJugador.ATAJADA_MEDIA
+			_t_anim_atajada = 0.58
+		elif nivel_altura == 1:
+			pose_arquero_actual = PoseArquero.BLOQUEO_PECHO
+			_tipo_atajada_actual = EstadoJugador.ATAJADA_MEDIA
+			_t_anim_atajada = 0.54
+		else:
+			pose_arquero_actual = PoseArquero.LA_CRUZ
+			_en_achique_cruz_k = true
+			_tipo_atajada_actual = EstadoJugador.ACHIQUE_CRUZ_K
+			_t_anim_atajada = 0.58
+			_t_bloqueo_recuperacion_suelo = 0.65
+		return
+
+	var signo_z: float = signf(dir_z_mundo)
+	var f_ach: float = factor_stat(gk_alcance_achique)
+	var alcance_z: float = clampf(potencia_alcance, 0.45, 1.0) * lerpf(1.24, 1.50, f_ach)
+	_target_z_dive = clampf(global_position.z + signo_z * alcance_z, -1.58, 1.58)
+	_lado_dive = signo_z
+	_velocidad_dive_actual = lerpf(5.5, 7.3, f_ach) * clampf(potencia_alcance, 0.65, 1.0)
+	_tiempo_dive_activo = 0.34
+	velocity.z = signo_z * _velocidad_dive_actual
+	velocity.x = 0.0
+
+	if nivel_altura >= 2:
+		pose_arquero_actual = PoseArquero.ESTIRADA_ALTA
+		_tipo_atajada_actual = EstadoJugador.ATAJADA_MEDIA
+		_t_anim_atajada = 0.64
+		_t_bloqueo_recuperacion_suelo = 0.78
+		if is_on_floor():
+			velocity.y = 2.25
+	elif nivel_altura == 1:
+		pose_arquero_actual = PoseArquero.CAIDA_LATERAL
+		_tipo_atajada_actual = EstadoJugador.ATAJADA_BAJA
+		_t_anim_atajada = 0.66
+		_t_bloqueo_recuperacion_suelo = 0.82
+	else:
+		pose_arquero_actual = PoseArquero.DESPLIEGUE_L if potencia_alcance < 0.78 else PoseArquero.CAIDA_LATERAL
+		_tipo_atajada_actual = EstadoJugador.ATAJADA_BAJA
+		_t_anim_atajada = 0.64
+		_t_bloqueo_recuperacion_suelo = 0.80
+
+
 ## Notifica en tiempo real a los arqueros del equipo contrario un disparo a puerta
 func _notificar_disparo_a_arquero_rival(pos_origen: Vector3, vel_disparo: Vector3) -> void:
 	if not is_inside_tree() or get_tree() == null:
@@ -4265,6 +4362,8 @@ func _reaccionar_a_disparo_inmediato(pos_origen: Vector3, vel_disparo: Vector3) 
 	if not (es_arquero or posicion_tactica == "PORTERO"):
 		return
 	if tiene_balon_en_manos or tiene_posesion or _congelado or _t_bloqueo_recuperacion_suelo > 0.0:
+		return
+	if en_duelo_penal_arquero or _tiempo_dive_activo > 0.0 or _t_anim_atajada > 0.0:
 		return
 	
 	var obstaculo_vis: bool = _hay_obstaculo_vision_arquero()
@@ -6061,9 +6160,10 @@ func _evaluar_colisiones_esqueleto_arquero(_delta: float) -> void:
 	
 	var ventana_activa: bool = (_t_anim_atajada > 0.0 or _en_achique_cruz_k or _tiempo_dive_activo > 0.0)
 	var f_alc: float = factor_stat(gk_alcance_achique)
-	var radio_pierna: float = lerpf(Portero.RADIO_PIERNA, 0.16, f_alc) if ventana_activa else Portero.RADIO_PIERNA
-	var radio_torso: float = lerpf(Portero.RADIO_TORSO, 0.25, f_alc) if ventana_activa else Portero.RADIO_TORSO
-	var radio_brazo: float = lerpf(Portero.RADIO_BRAZO, 0.16, f_alc) if ventana_activa else Portero.RADIO_BRAZO
+	var bonus_penal: float = 0.07 if (en_duelo_penal_arquero and ventana_activa) else 0.0
+	var radio_pierna: float = (lerpf(Portero.RADIO_PIERNA, 0.16, f_alc) if ventana_activa else Portero.RADIO_PIERNA) + bonus_penal
+	var radio_torso: float = (lerpf(Portero.RADIO_TORSO, 0.25, f_alc) if ventana_activa else Portero.RADIO_TORSO) + bonus_penal
+	var radio_brazo: float = (lerpf(Portero.RADIO_BRAZO, 0.16, f_alc) if ventana_activa else Portero.RADIO_BRAZO) + bonus_penal
 
 	var segmentos: Array = [
 		[pos_l_upleg, pos_l_leg, radio_pierna, "piernas"],

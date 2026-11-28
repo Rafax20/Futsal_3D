@@ -14,7 +14,9 @@ enum ModoCamara {
 	CINEMATICA_FALTA,
 	REPETICION_JUGADA,
 	TRANSICION_CORNER,
-	CORNER
+	CORNER,
+	TRANSICION_PENAL,
+	PENAL
 }
 
 @export_group("Objetivo de Seguimiento")
@@ -67,6 +69,12 @@ enum ModoCamara {
 @export var altura_corner: float = 2.08
 @export var altura_punto_mira_corner: float = 0.72
 @export var fov_corner: float = 48.0
+
+@export_group("Penal Cinemático (Lanzador y Arquero)")
+@export var distancia_detras_penal: float = 4.85
+@export var altura_penal: float = 1.68
+@export var altura_punto_mira_penal: float = 0.88
+@export var fov_penal: float = 44.0
 
 # Estado de cámara
 var modo_camara: ModoCamara = ModoCamara.BROADCAST
@@ -138,6 +146,10 @@ func _on_estado_partido_cambiado(nuevo_estado: GestorPartido.EstadoPartido) -> v
 			activar_camara_corner(_gestor_partido.obtener_pos_saque(), 1.0, false)
 		else:
 			regresar_a_broadcast(0.5)
+	elif nuevo_estado == GestorPartido.EstadoPartido.TIRO_PENAL:
+		var eq_sac_p: int = _gestor_partido.obtener_equipo_sacador() if _gestor_partido else 0
+		var pos_arco_p: Vector3 = Vector3(20.0 if eq_sac_p == 0 else -20.0, 0.0, 0.0)
+		activar_camara_penal(_gestor_partido.obtener_pos_saque(), pos_arco_p, false)
 	elif nuevo_estado == GestorPartido.EstadoPartido.EN_JUEGO or nuevo_estado == GestorPartido.EstadoPartido.SAQUE_META or nuevo_estado == GestorPartido.EstadoPartido.SAQUE_BANDA or nuevo_estado == GestorPartido.EstadoPartido.SAQUE_CENTRO:
 		regresar_a_broadcast(0.75)
 
@@ -295,6 +307,57 @@ func _calcular_transform_corner() -> Transform3D:
 	return tf_objetivo
 
 
+func activar_camara_penal(pos_balon: Vector3, pos_arco: Vector3, inmediato: bool = false) -> void:
+	_pos_origen_tl = pos_balon
+	_pos_arco_rival_tl = pos_arco
+	_balon_pateado_tl = false
+	_tiempo_desde_patada_tl = 0.0
+	_progreso_dolly_carrera_tl = 0.0
+	_angulo_paneo_yaw_tl = 0.0
+
+	if _en_cinematica_activa:
+		_en_cinematica_activa = false
+		aplicar_lod_bias_personajes(1.0)
+
+	var base_forward: Vector3 = Vector3(pos_arco.x - pos_balon.x, 0.0, pos_arco.z - pos_balon.z)
+	if base_forward.length_squared() < 0.01:
+		base_forward = Vector3(1.0, 0.0, 0.0)
+	_dir_base_arco_tl = base_forward.normalized()
+
+	fov = fov_penal
+	_sincronizar_etiquetas_ots_jugadores(true)
+
+	var tf_objetivo: Transform3D = _calcular_transform_penal()
+	if inmediato or modo_camara == ModoCamara.CENITAL_SELECCION:
+		global_transform = tf_objetivo
+		_tf_origen_transicion = tf_objetivo
+		_tf_destino_transicion = tf_objetivo
+		_t_transicion_acumulada = 0.0
+		modo_camara = ModoCamara.PENAL
+	else:
+		_tf_origen_transicion = global_transform
+		_tf_destino_transicion = tf_objetivo
+		_t_transicion_acumulada = 0.0
+		_duracion_transicion_actual = duracion_transicion_tl
+		modo_camara = ModoCamara.TRANSICION_PENAL
+
+
+func _calcular_transform_penal() -> Transform3D:
+	var peso_dolly: float = smoothstep(0.25, 1.0, _progreso_dolly_carrera_tl)
+	var dist_efectiva: float = distancia_detras_penal - peso_dolly * 0.34
+	var pos_camara: Vector3 = _pos_origen_tl - _dir_base_arco_tl * dist_efectiva
+	pos_camara.y = altura_penal
+	var punto_mira: Vector3 = Vector3(_pos_arco_rival_tl.x, altura_punto_mira_penal, _pos_arco_rival_tl.z)
+	var tf_objetivo: Transform3D = Transform3D().looking_at(punto_mira - pos_camara, Vector3.UP)
+	tf_objetivo.origin = pos_camara
+	return tf_objetivo
+
+
+func notificar_impacto_penal() -> void:
+	_balon_pateado_tl = true
+	_tiempo_desde_patada_tl = 0.0
+
+
 ## Ajusta el ángulo horizontal de paneo de la cámara durante el apuntado (Tiro Libre o Córner, Zona Izquierda)
 func ajustar_paneo_tiro_libre(delta_yaw_rad: float) -> void:
 	var en_tl: bool = (modo_camara == ModoCamara.TIRO_LIBRE or modo_camara == ModoCamara.TRANSICION_TIRO_LIBRE)
@@ -354,6 +417,9 @@ func actualizar_dolly_carrera_tl(progreso_carrera: float) -> void:
 	elif modo_camara == ModoCamara.CORNER and not _balon_pateado_tl:
 		_tf_destino_transicion = _calcular_transform_corner()
 		global_transform = _tf_destino_transicion
+	elif modo_camara == ModoCamara.PENAL and not _balon_pateado_tl:
+		_tf_destino_transicion = _calcular_transform_penal()
+		global_transform = _tf_destino_transicion
 
 
 ## Oculta las etiquetas 3D de barrera/arquero rival en vista OTS para despejar el travesaño y restaura en Broadcast
@@ -397,7 +463,7 @@ func regresar_a_broadcast(duracion: float = 0.9) -> void:
 func asegurar_camara_principal() -> void:
 	if not is_current():
 		make_current()
-	if modo_camara == ModoCamara.CINEMATICA_FALTA or modo_camara == ModoCamara.REPETICION_JUGADA or modo_camara == ModoCamara.TIRO_LIBRE or modo_camara == ModoCamara.CORNER:
+	if modo_camara == ModoCamara.CINEMATICA_FALTA or modo_camara == ModoCamara.REPETICION_JUGADA or modo_camara == ModoCamara.TIRO_LIBRE or modo_camara == ModoCamara.CORNER or modo_camara == ModoCamara.TRANSICION_CORNER or modo_camara == ModoCamara.PENAL or modo_camara == ModoCamara.TRANSICION_PENAL:
 		regresar_a_broadcast(0.5)
 	aplicar_lod_bias_personajes(1.0)
 
@@ -533,6 +599,18 @@ func _physics_process(delta: float) -> void:
 		ModoCamara.CORNER:
 			_procesar_seguimiento_corner(delta)
 		
+		ModoCamara.TRANSICION_PENAL:
+			_t_transicion_acumulada += delta
+			var peso_p: float = clampf(_t_transicion_acumulada / _duracion_transicion_actual, 0.0, 1.0)
+			var t_suave_p: float = peso_p * peso_p * (3.0 - 2.0 * peso_p)
+			global_transform = _tf_origen_transicion.interpolate_with(_tf_destino_transicion, t_suave_p)
+			if peso_p >= 1.0:
+				global_transform = _tf_destino_transicion
+				modo_camara = ModoCamara.PENAL
+		
+		ModoCamara.PENAL:
+			_procesar_seguimiento_penal(delta)
+		
 		ModoCamara.TRANSICION_BROADCAST:
 			_t_transicion_acumulada += delta
 			var peso_b: float = clampf(_t_transicion_acumulada / _duracion_transicion_actual, 0.0, 1.0)
@@ -645,6 +723,37 @@ func _procesar_seguimiento_corner(delta: float) -> void:
 	_tiempo_desde_patada_tl += delta
 	if _tiempo_desde_patada_tl >= 0.14:
 		regresar_a_broadcast(0.22)
+
+
+func _procesar_seguimiento_penal(delta: float) -> void:
+	var balon: Node3D = _obtener_nodo_balon()
+	if balon == null or not is_instance_valid(balon):
+		return
+
+	var pos_b: Vector3 = balon.global_position
+	if pos_b.distance_to(_pos_origen_tl) > 0.35:
+		_balon_pateado_tl = true
+
+	if not _balon_pateado_tl:
+		global_transform = global_transform.interpolate_with(_tf_destino_transicion, clampf(delta * 14.0, 0.0, 1.0))
+		return
+
+	_tiempo_desde_patada_tl += delta
+	fov = lerpf(fov, fov_penal - 2.4, clampf(delta * 3.5, 0.0, 1.0))
+
+	var punto_mira_post: Vector3 = Vector3(
+		_pos_arco_rival_tl.x,
+		altura_punto_mira_penal + 0.06,
+		clampf(pos_b.z * 0.28, -0.75, 0.75)
+	)
+	var dir_mira_post: Vector3 = (punto_mira_post - global_position).normalized()
+	if dir_mira_post.length_squared() > 0.01:
+		var tf_mira_p: Transform3D = Transform3D().looking_at(dir_mira_post, Vector3.UP)
+		tf_mira_p.origin = global_position
+		global_transform = global_transform.interpolate_with(tf_mira_p, clampf(delta * 4.5, 0.0, 1.0))
+
+	if _gestor_partido != null and _tiempo_desde_patada_tl >= 1.25 and _gestor_partido.estado == GestorPartido.EstadoPartido.EN_JUEGO:
+		regresar_a_broadcast(0.30)
 
 
 func _obtener_nodo_balon() -> Node3D:
