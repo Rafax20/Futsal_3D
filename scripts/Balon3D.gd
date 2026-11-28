@@ -179,10 +179,9 @@ func _physics_process(delta: float) -> void:
 				gol_detectado.emit(res_gol == 0)
 				return
 
-		if not esta_fuera_de_juego and not _gol_ya_notificado and absf(global_position.x) >= 20.05:
+		if not esta_fuera_de_juego and not _gol_ya_notificado and absf(pos_inicio_step.x) < 20.05 and absf(global_position.x) >= 20.05:
 			var dentro_marco: bool = (absf(global_position.z) <= 1.82 and global_position.y <= 2.15 and global_position.y >= -0.05)
 			if not dentro_marco:
-				esta_fuera_de_juego = true
 				linea_fondo_cruzada_fuera.emit(global_position, global_position.x > 0.0)
 	
 	_pos_anterior_step = global_position
@@ -533,6 +532,23 @@ func _limpiar_portadores_previos(excepto: Node3D = null) -> void:
 					n.tiene_posesion = false
 				if "tiene_balon_en_manos" in n and n.tiene_balon_en_manos:
 					n.tiene_balon_en_manos = false
+
+
+## Libera inmediatamente el balón de cualquier portador activo hacia el estado libre
+func soltar_posesion() -> void:
+	_limpiar_portadores_previos(null)
+	estado = EstadoBalon.LIBRE
+	portador_actual = null
+	receptor_destino = null
+	_en_pase_hueco = false
+	_efecto_magnus_activo = false
+	_folha_seca_activa = false
+	_intensidad_folha_seca = 0.0
+	linear_damp = amortiguacion_lineal
+	if collision_shape_3d:
+		collision_shape_3d.set_deferred("disabled", false)
+	freeze = false
+	sleeping = false
 
 
 ## Pasa el balón al estado de posesión magnética con el jugador indicado

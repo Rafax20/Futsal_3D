@@ -453,6 +453,13 @@ func _physics_process(delta: float) -> void:
 				if not dentro_marco:
 					_balon.esta_fuera_de_juego = true
 					_procesar_balon_fuera_linea_fondo(pos_b)
+			elif absf(pos_b.z) > 10.05:
+				var cancha_p: Node = get_parent()
+				if cancha_p != null and cancha_p.has_method("_procesar_saque_de_banda"):
+					cancha_p._procesar_saque_de_banda(pos_b)
+				elif es_entrenamiento_ofensivo_activo():
+					_balon.esta_fuera_de_juego = true
+					reiniciar_jugada_entrenamiento_ofensivo("¡BALÓN FUERA! NUEVA JUGADA OFENSIVA")
 		return
 	
 	if _balon == null:
@@ -613,7 +620,7 @@ func reposicionar_jugada_entrenamiento_ofensivo(mostrar_bienvenida: bool = false
 		j.velocity = Vector3.ZERO
 		j._esperando_recepcion_pase = false
 		j._t_desmarque_ofensivo = 0.0
-		j.es_opcion_de_pase = (j.equipo == Jugador3D.Equipo.LOCAL and j.posicion_tactica != "PORTERO")
+		j.es_opcion_de_pase = false
 		
 		if j.equipo == Jugador3D.Equipo.VISITANTE:
 			j.global_position = Vector3(18.5, 0.0, 0.0)
@@ -679,6 +686,14 @@ func reiniciar_jugada_entrenamiento_ofensivo(anuncio: String = "") -> void:
 		_balon.soltar_posesion()
 		_balon.esta_fuera_de_juego = true
 		_balon.detener()
+	var todos_of: Array[Node] = get_tree().get_nodes_in_group("jugadores_futsal")
+	for n_of: Node in todos_of:
+		var j_of: Jugador3D = n_of as Jugador3D
+		if j_of != null and is_instance_valid(j_of) and not j_of.esta_expulsado:
+			j_of.detener_carrera_espacio()
+			j_of.soltar_posesion()
+			j_of.set_congelado(true)
+			j_of.velocity = Vector3.ZERO
 	if anuncio != "":
 		_emitir_anuncio_hud(anuncio)
 	await get_tree().create_timer(0.95).timeout
@@ -2308,7 +2323,7 @@ func _finalizar_reanudacion() -> void:
 				j.fijar_en_saque(false)
 				j.configurar_guardia_penal_arquero(false)
 				j.set_physics_process(true)
-				j.es_opcion_de_pase = true
+				j.es_opcion_de_pase = false
 				if j._congelado:
 					j.set_congelado(false)
 		
