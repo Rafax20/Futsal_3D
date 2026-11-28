@@ -103,6 +103,7 @@ var _linea_ejecutada_tipo: String = ""
 var _linea_ejecutada_origen: Vector3 = Vector3.ZERO
 var _linea_ejecutada_destino: Vector3 = Vector3.ZERO
 var _linea_ejecutada_receptor: Jugador3D = null
+var _linea_ejecutada_es_elevado: bool = false
 var _t_linea_ejecutada: float = 0.0
 var _duracion_linea_ejecutada: float = 0.45
 
@@ -119,14 +120,32 @@ var _tiro_touch_id: int = -1
 var _tiro_pos_inicial: Vector2 = Vector2.ZERO
 var _gesto_tiro_detectado: int = Jugador3D.TipoTiro.NORMAL
 var _tiro_mouse_activo: bool = false
+var _tiro_defensa_barrida_ejecutada: bool = false
 
 var _pase_touch_id: int = -1
 var _pase_pos_inicial: Vector2 = Vector2.ZERO
 var _gesto_pase_detectado: int = Jugador3D.TipoPase.RASO
 var _pase_mouse_activo: bool = false
+var _pase_ignorando_hasta_soltar: bool = false
+var _cambio_direccional_disparado: bool = false
 
 var _hueco_touch_id: int = -1
+var _hueco_pos_inicial: Vector2 = Vector2.ZERO
+var _gesto_hueco_detectado: int = Jugador3D.TipoHueco.FILTRADO_RASO
+var _hueco_mouse_activo: bool = false
+var _hueco_tiempo_inicio_s: float = 0.0
+
 var _sprint_touch_id: int = -1
+var _sprint_pos_inicial: Vector2 = Vector2.ZERO
+var _sprint_mouse_activo: bool = false
+var _sprint_gesto_disparado: bool = false
+var _ultimo_tap_sprint_s: float = -10.0
+
+# Parada rápida (doble toque zona izquierda) y Toque certero (flick joystick en sprint)
+var _ultimo_tap_izq_s: float = -10.0
+var _ultimo_tap_izq_pos: Vector2 = Vector2.ZERO
+var _joy_t_bajo_umbral_s: float = 0.0
+var _joy_ultima_magnitud: float = 0.0
 
 # Carga de potencia progresiva
 var _accion_cargando: String = "" # "TIRO", "PASE", "HUECO"
@@ -144,7 +163,9 @@ var _joy_btn_x_down: bool = false
 var _joy_btn_y_down: bool = false
 var _joy_sprint_down: bool = false
 var _joy_lb_down: bool = false
+var _joy_lt_down: bool = false
 var _joy_tl_tiro_cargando: bool = false
+var _joy_pase_ignorar_release: bool = false
 
 # Estilos dinámicos (StyleBoxFlat) para transición visual Ataque vs. Defensa
 var _style_pase_ataque: StyleBoxFlat
@@ -183,12 +204,15 @@ func _ready() -> void:
 	_aplicar_modo_hud(ModoHUD.ATAQUE)
 
 
-func registrar_linea_accion_ejecutada(tipo: String, origen: Vector3, destino: Vector3, receptor: Jugador3D = null) -> void:
+func registrar_linea_accion_ejecutada(tipo: String, origen: Vector3, destino: Vector3, receptor: Jugador3D = null, es_elevado: bool = false) -> void:
 	_linea_ejecutada_tipo = tipo
 	_linea_ejecutada_origen = origen
 	_linea_ejecutada_destino = destino
 	_linea_ejecutada_receptor = receptor
-	_duracion_linea_ejecutada = 0.62 if tipo == "HUECO" else (0.44 if tipo == "PASE" else 0.26)
+	_linea_ejecutada_es_elevado = es_elevado
+	var es_hueco_l: bool = (tipo == "HUECO" or tipo == "HUECO_IMPRESIONANTE")
+	var es_pase_l: bool = (tipo == "PASE" or tipo == "PASE_IMPRESIONANTE")
+	_duracion_linea_ejecutada = 0.62 if es_hueco_l else (0.44 if es_pase_l else 0.28)
 	_t_linea_ejecutada = _duracion_linea_ejecutada
 	queue_redraw()
 
@@ -349,17 +373,31 @@ func _dibujar_guias_juego_abierto() -> void:
 	var datos_linea: Dictionary = {}
 	var pot_barra: float = 0.0
 	var mostrar_barra: bool = false
+	var es_barra_impresionante: bool = false
 	var alpha_linea: float = 1.0
 
 	if _accion_cargando != "" and not _modo_defensivo_actual:
 		pot_barra = _potencia_acumulada
 		mostrar_barra = true
 		if _accion_cargando == "PASE":
+			es_barra_impresionante = (_gesto_pase_detectado == Jugador3D.TipoPase.IMPRESIONANTE)
 			datos_linea = jugador.calcular_previsualizacion_pase(_potencia_acumulada, _gesto_pase_detectado)
 		elif _accion_cargando == "HUECO":
-			datos_linea = jugador.calcular_previsualizacion_hueco(_potencia_acumulada)
+			es_barra_impresionante = (_gesto_hueco_detectado == Jugador3D.TipoHueco.IMPRESIONANTE)
+			datos_linea = jugador.calcular_previsualizacion_hueco(_potencia_acumulada, _gesto_hueco_detectado)
 		elif _accion_cargando == "TIRO":
+			es_barra_impresionante = (_gesto_tiro_detectado == Jugador3D.TipoTiro.IMPRESIONANTE)
 			datos_linea = jugador.calcular_previsualizacion_tiro(_potencia_acumulada, _gesto_tiro_detectado)
+	elif jugador.tiene_windup_activo() and jugador._windup_es_impresionante and not _modo_defensivo_actual:
+		pot_barra = jugador._windup_potencia
+		mostrar_barra = true
+		es_barra_impresionante = true
+		if jugador._windup_tipo_accion == "PASE":
+			datos_linea = jugador.calcular_previsualizacion_pase(jugador._windup_potencia, jugador._windup_subtipo)
+		elif jugador._windup_tipo_accion == "HUECO":
+			datos_linea = jugador.calcular_previsualizacion_hueco(jugador._windup_potencia, jugador._windup_subtipo)
+		elif jugador._windup_tipo_accion == "TIRO":
+			datos_linea = jugador.calcular_previsualizacion_tiro(jugador._windup_potencia, jugador._windup_subtipo)
 	elif jugador.tiene_buffer_primer_toque() and not _modo_defensivo_actual:
 		var acc_b: String = jugador._buffer_accion_primer_toque
 		var pot_b: float = jugador._buffer_potencia_primer_toque
@@ -367,10 +405,13 @@ func _dibujar_guias_juego_abierto() -> void:
 		pot_barra = pot_b
 		mostrar_barra = true
 		if acc_b == "PASE":
+			es_barra_impresionante = (sub_b == Jugador3D.TipoPase.IMPRESIONANTE)
 			datos_linea = jugador.calcular_previsualizacion_pase(pot_b, sub_b)
 		elif acc_b == "HUECO":
-			datos_linea = jugador.calcular_previsualizacion_hueco(pot_b)
+			es_barra_impresionante = (sub_b == Jugador3D.TipoHueco.IMPRESIONANTE)
+			datos_linea = jugador.calcular_previsualizacion_hueco(pot_b, sub_b)
 		elif acc_b == "TIRO":
+			es_barra_impresionante = (sub_b == Jugador3D.TipoTiro.IMPRESIONANTE)
 			datos_linea = jugador.calcular_previsualizacion_tiro(pot_b, sub_b)
 	elif _t_linea_ejecutada > 0.0 and _linea_ejecutada_tipo != "":
 		alpha_linea = clampf(_t_linea_ejecutada / maxf(0.05, _duracion_linea_ejecutada), 0.0, 1.0)
@@ -379,7 +420,7 @@ func _dibujar_guias_juego_abierto() -> void:
 			"origen": _linea_ejecutada_origen,
 			"destino": _linea_ejecutada_destino,
 			"receptor": _linea_ejecutada_receptor if (_linea_ejecutada_receptor != null and is_instance_valid(_linea_ejecutada_receptor)) else null,
-			"es_elevado": false
+			"es_elevado": _linea_ejecutada_es_elevado
 		}
 
 	var rec_marcado: bool = false
@@ -390,8 +431,11 @@ func _dibujar_guias_juego_abierto() -> void:
 		var rec_var: Variant = datos_linea.get("receptor", null)
 		var rec_j: Jugador3D = rec_var as Jugador3D if (rec_var != null and is_instance_valid(rec_var) and rec_var is Jugador3D) else null
 		var es_elevado: bool = bool(datos_linea.get("es_elevado", false))
+		var es_imp_l: bool = tipo_l.ends_with("_IMPRESIONANTE")
 
-		if tipo_l == "PASE":
+		if tipo_l == "PASE" or tipo_l == "PASE_IMPRESIONANTE":
+			var col_cuerpo_p: Color = Color(0.68, 0.34, 1.0, 0.48 * alpha_linea) if es_imp_l else Color(0.96, 0.98, 1.0, 0.34 * alpha_linea)
+			var col_borde_p: Color = Color(0.86, 0.58, 1.0, 0.94 * alpha_linea) if es_imp_l else Color(0.98, 0.99, 1.0, 0.78 * alpha_linea)
 			if es_elevado:
 				var pts_elev: PackedVector2Array = PackedVector2Array()
 				for idx_e: int in range(13):
@@ -401,58 +445,71 @@ func _dibujar_guias_juego_abierto() -> void:
 					if not camara.is_position_behind(p_e):
 						pts_elev.append(camara.unproject_position(p_e))
 				if pts_elev.size() >= 2:
-					draw_polyline(pts_elev, Color(0.96, 0.98, 1.0, 0.72 * alpha_linea), 3.6, true)
+					draw_polyline(pts_elev, col_borde_p, 3.6, true)
 			elif not camara.is_position_behind(orig_3d) and not camara.is_position_behind(dest_3d):
 				var p_o_pase: Vector2 = camara.unproject_position(orig_3d)
 				var p_d_pase: Vector2 = camara.unproject_position(dest_3d)
 				_dibujar_flecha_terreno_2d(
 					p_o_pase,
 					p_d_pase,
-					Color(0.96, 0.98, 1.0, 0.34 * alpha_linea),
-					Color(0.98, 0.99, 1.0, 0.78 * alpha_linea),
-					5.2,
-					2.4,
+					col_cuerpo_p,
+					col_borde_p,
+					6.4 if es_imp_l else 5.2,
+					3.0 if es_imp_l else 2.4,
 					true
 				)
 			if rec_j != null:
 				var pos_cab_p: Vector3 = rec_j.global_position + Vector3(0.0, 2.18, 0.0)
 				if not camara.is_position_behind(pos_cab_p):
-					_dibujar_cursor_triangulo_invertido(camara.unproject_position(pos_cab_p), Color(0.96, 0.99, 1.0, 0.88 * alpha_linea), 1.0)
+					_dibujar_cursor_triangulo_invertido(camara.unproject_position(pos_cab_p), col_borde_p, 1.08 if es_imp_l else 1.0)
 					rec_marcado = true
-		elif tipo_l == "HUECO":
+		elif tipo_l == "HUECO" or tipo_l == "HUECO_IMPRESIONANTE":
+			var col_cuerpo_h: Color = Color(0.68, 0.34, 1.0, 0.50 * alpha_linea) if es_imp_l else Color(0.24, 0.92, 0.61, 0.44 * alpha_linea)
+			var col_borde_h: Color = Color(0.88, 0.60, 1.0, 0.95 * alpha_linea) if es_imp_l else Color(0.45, 1.0, 0.76, 0.90 * alpha_linea)
+			if es_elevado:
+				var pts_h_elev: PackedVector2Array = PackedVector2Array()
+				for idx_he: int in range(13):
+					var u_he: float = float(idx_he) / 12.0
+					var p_he: Vector3 = orig_3d.lerp(dest_3d, u_he)
+					p_he.y += sin(u_he * PI) * 1.45
+					if not camara.is_position_behind(p_he):
+						pts_h_elev.append(camara.unproject_position(p_he))
+				if pts_h_elev.size() >= 2:
+					draw_polyline(pts_h_elev, col_borde_h, 3.8, true)
 			if not camara.is_position_behind(orig_3d) and not camara.is_position_behind(dest_3d):
 				var p_o_hueco: Vector2 = camara.unproject_position(orig_3d)
 				var p_d_hueco: Vector2 = camara.unproject_position(dest_3d)
-				_dibujar_flecha_terreno_2d(
-					p_o_hueco,
-					p_d_hueco,
-					Color(0.24, 0.92, 0.61, 0.44 * alpha_linea),
-					Color(0.45, 1.0, 0.76, 0.90 * alpha_linea),
-					6.8,
-					2.8,
-					true
-				)
+				if not es_elevado:
+					_dibujar_flecha_terreno_2d(
+						p_o_hueco,
+						p_d_hueco,
+						col_cuerpo_h,
+						col_borde_h,
+						7.6 if es_imp_l else 6.8,
+						3.4 if es_imp_l else 2.8,
+						true
+					)
 				if rec_j != null:
 					var pos_rec_suelo: Vector3 = Vector3(rec_j.global_position.x, 0.14, rec_j.global_position.z)
 					if not camara.is_position_behind(pos_rec_suelo):
 						var p_rec_2d: Vector2 = camara.unproject_position(pos_rec_suelo)
-						draw_dashed_line(p_rec_2d, p_d_hueco, Color(0.24, 0.92, 0.61, 0.50 * alpha_linea), 1.8, 7.0, true)
+						draw_dashed_line(p_rec_2d, p_d_hueco, Color(col_borde_h.r, col_borde_h.g, col_borde_h.b, 0.55 * alpha_linea), 1.8, 7.0, true)
 			if rec_j != null:
 				var pos_cab_h: Vector3 = rec_j.global_position + Vector3(0.0, 2.18, 0.0)
 				if not camara.is_position_behind(pos_cab_h):
-					_dibujar_cursor_triangulo_invertido(camara.unproject_position(pos_cab_h), Color(0.24, 0.92, 0.61, 0.94 * alpha_linea), 1.05)
+					_dibujar_cursor_triangulo_invertido(camara.unproject_position(pos_cab_h), col_borde_h, 1.12 if es_imp_l else 1.05)
 					rec_marcado = true
-		elif tipo_l == "TIRO":
+		elif tipo_l == "TIRO" or tipo_l == "TIRO_IMPRESIONANTE":
 			if not camara.is_position_behind(orig_3d) and not camara.is_position_behind(dest_3d):
 				var p_o_tiro: Vector2 = camara.unproject_position(orig_3d)
 				var p_d_tiro: Vector2 = camara.unproject_position(dest_3d)
 				_dibujar_flecha_terreno_2d(
 					p_o_tiro,
 					p_d_tiro,
-					Color(0.18, 0.92, 0.54, 0.36 * alpha_linea),
-					Color(0.62, 1.0, 0.82, 0.78 * alpha_linea),
-					4.5,
-					22.0,
+					Color(0.66, 0.30, 1.0, 0.46 * alpha_linea) if es_imp_l else Color(0.18, 0.92, 0.54, 0.36 * alpha_linea),
+					Color(0.88, 0.58, 1.0, 0.92 * alpha_linea) if es_imp_l else Color(0.62, 1.0, 0.82, 0.78 * alpha_linea),
+					5.5 if es_imp_l else 4.5,
+					24.0 if es_imp_l else 22.0,
 					false
 				)
 
@@ -488,11 +545,15 @@ func _dibujar_guias_juego_abierto() -> void:
 			var rect_b: Rect2 = Rect2(p2d.x - ancho_b * 0.5, p2d.y + 18.0, ancho_b, alto_b)
 			draw_rect(rect_b, Color(0.05, 0.08, 0.12, 0.84), true)
 			var pn: float = clampf(pot_barra, 0.0, 1.0)
-			var col_g: Color = (
-				Color(0.20, 0.92, 0.42, 0.95).lerp(Color(0.98, 0.85, 0.18, 0.96), pn * 2.0)
-				if pn < 0.5
-				else Color(0.98, 0.85, 0.18, 0.96).lerp(Color(0.98, 0.24, 0.18, 0.98), (pn - 0.5) * 2.0)
-			)
+			var col_g: Color
+			if es_barra_impresionante:
+				col_g = Color(0.54, 0.22, 0.96, 0.96).lerp(Color(0.88, 0.44, 1.0, 0.98), pn)
+			else:
+				col_g = (
+					Color(0.20, 0.92, 0.42, 0.95).lerp(Color(0.98, 0.85, 0.18, 0.96), pn * 2.0)
+					if pn < 0.5
+					else Color(0.98, 0.85, 0.18, 0.96).lerp(Color(0.98, 0.24, 0.18, 0.98), (pn - 0.5) * 2.0)
+				)
 			draw_rect(Rect2(rect_b.position.x, rect_b.position.y, ancho_b * pn, alto_b), col_g, true)
 			draw_rect(rect_b, Color(0.86, 0.94, 1.0, 0.75), false, 1.0)
 
@@ -605,12 +666,33 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 	_modo_actual = nuevo_modo
 	_modo_defensivo_actual = (nuevo_modo == ModoHUD.DEFENSA)
 	
-	# Si cambiamos a defensa mientras se cargaba una acción ofensiva, cancelar carga
-	if _modo_defensivo_actual and _accion_cargando != "":
+	if not _modo_defensivo_actual:
+		var jug_limpiar_apr: Jugador3D = obtener_jugador_activo()
+		if jug_limpiar_apr != null and is_instance_valid(jug_limpiar_apr):
+			jug_limpiar_apr.establecer_apretar_defensivo(false)
+	
+	# Si cambiamos a defensa o tiro libre, cancelar cargas y gestos táctiles previos
+	if (_modo_defensivo_actual or nuevo_modo == ModoHUD.TIRO_LIBRE) and _accion_cargando != "":
 		_accion_cargando = ""
 		_potencia_acumulada = 0.0
 		if barra_potencia:
 			barra_potencia.visible = false
+	_pase_ignorando_hasta_soltar = false
+	_cambio_direccional_disparado = false
+	_tiro_defensa_barrida_ejecutada = false
+	_sprint_gesto_disparado = false
+	_tiro_touch_id = -1
+	_pase_touch_id = -1
+	_hueco_touch_id = -1
+	_sprint_touch_id = -1
+	_tiro_mouse_activo = false
+	_pase_mouse_activo = false
+	_hueco_mouse_activo = false
+	_sprint_mouse_activo = false
+	_animar_boton_presionado(btn_pase, false)
+	_animar_boton_presionado(btn_hueco, false)
+	_animar_boton_presionado(btn_tiro, false)
+	_animar_boton_presionado(btn_sprint, false)
 	
 	var mostrar_flechas_swipe: bool = (nuevo_modo == ModoHUD.ATAQUE or nuevo_modo == ModoHUD.SAQUE_PIE)
 	if label_flecha_tiro_up:
@@ -635,9 +717,9 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 		ModoHUD.DEFENSA:
 			# Modo Sin Balón (Defensa)
 			btn_pase.text = "CAMBIAR"
-			btn_hueco.text = "PRESIÓN\n2° DEF"
-			btn_tiro.text = "ENTRADA /\nBARRIDA"
-			btn_sprint.text = "ESPRINTAR\n+ PRESIÓN"
+			btn_hueco.text = "APRETAR"
+			btn_tiro.text = "ENTRADA /\n▼ BARRIDA"
+			btn_sprint.text = "PRESIÓN\n▲ 2° DEF"
 			_asignar_estilo_boton(btn_pase, _style_pase_defensa)
 			_asignar_estilo_boton(btn_hueco, _style_hueco_defensa)
 			_asignar_estilo_boton(btn_tiro, _style_tiro_defensa)
@@ -800,9 +882,41 @@ func _notification(what: int) -> void:
 			_soltar_joystick()
 			_accion_cargando = ""
 			_potencia_acumulada = 0.0
+			_tiro_touch_id = -1
+			_pase_touch_id = -1
+			_hueco_touch_id = -1
+			_sprint_touch_id = -1
+			_tiro_mouse_activo = false
+			_pase_mouse_activo = false
+			_hueco_mouse_activo = false
+			_sprint_mouse_activo = false
+			_pase_ignorando_hasta_soltar = false
 			var jug: Jugador3D = obtener_jugador_activo()
 			if jug and is_instance_valid(jug):
 				jug.direccion_virtual = Vector2.ZERO
+				jug.establecer_apretar_defensivo(false)
+
+
+func _evaluar_doble_toque_parada_rapida(pos_pantalla: Vector2) -> void:
+	if _modo_defensivo_actual or _modo_tiro_libre_activo:
+		return
+	var view_w: float = get_viewport_rect().size.x
+	if pos_pantalla.x >= view_w * 0.45 or pos_pantalla.y <= 90.0:
+		return
+	var ahora_s: float = float(Time.get_ticks_msec()) * 0.001
+	var es_segundo_tap: bool = (
+		(ahora_s - _ultimo_tap_izq_s) <= 0.30
+		and pos_pantalla.distance_to(_ultimo_tap_izq_pos) <= 48.0
+		and _direccion_joystick_actual.length() < 0.25
+	)
+	if es_segundo_tap:
+		var jug_parada: Jugador3D = obtener_jugador_activo()
+		if jug_parada != null and is_instance_valid(jug_parada) and jug_parada.tiene_posesion and not jug_parada.tiene_balon_en_manos and not jug_parada._en_posicion_saque:
+			jug_parada.ejecutar_parada_rapida()
+			_ultimo_tap_izq_s = -10.0
+			return
+	_ultimo_tap_izq_s = ahora_s
+	_ultimo_tap_izq_pos = pos_pantalla
 
 
 func _input(event: InputEvent) -> void:
@@ -826,16 +940,6 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event
 		if touch.pressed:
-			# 1. ¿Tocó el Joystick Virtual?
-			if joystick_base:
-				var pos_local_joy: Vector2 = joystick_base.get_global_transform().affine_inverse() * touch.position
-				if pos_local_joy.distance_to(_centro_joystick) <= _radio_maximo_joystick * 1.55:
-					_tocando_joystick = true
-					_joystick_touch_id = touch.index
-					_actualizar_pomo(pos_local_joy)
-					return
-			
-			# 2. Selección ergonómica del botón de acción más cercano dentro del área táctil ampliada
 			var boton_tocado: Button = _detectar_boton_tocado(touch.position)
 			if boton_tocado == btn_tiro:
 				_iniciar_toque_tiro(touch.index, touch.position)
@@ -844,13 +948,22 @@ func _input(event: InputEvent) -> void:
 				_iniciar_toque_pase(touch.index, touch.position)
 				return
 			elif boton_tocado == btn_hueco:
-				_hueco_touch_id = touch.index
-				_on_hueco_down()
+				_iniciar_toque_hueco(touch.index, touch.position)
 				return
 			elif boton_tocado == btn_sprint:
-				_sprint_touch_id = touch.index
-				_on_sprint_down()
+				_iniciar_toque_sprint(touch.index, touch.position)
 				return
+			
+			_evaluar_doble_toque_parada_rapida(touch.position)
+			
+			# ¿Tocó el Joystick Virtual?
+			if joystick_base:
+				var pos_local_joy: Vector2 = joystick_base.get_global_transform().affine_inverse() * touch.position
+				if pos_local_joy.distance_to(_centro_joystick) <= _radio_maximo_joystick * 1.55:
+					_tocando_joystick = true
+					_joystick_touch_id = touch.index
+					_actualizar_pomo(pos_local_joy)
+					return
 		else:
 			# Liberación de dedo según su índice multitáctil
 			if touch.index == _joystick_touch_id:
@@ -860,11 +973,9 @@ func _input(event: InputEvent) -> void:
 			elif touch.index == _pase_touch_id:
 				_finalizar_toque_pase()
 			elif touch.index == _hueco_touch_id:
-				_hueco_touch_id = -1
-				_on_hueco_up()
+				_finalizar_toque_hueco()
 			elif touch.index == _sprint_touch_id:
-				_sprint_touch_id = -1
-				_on_sprint_up()
+				_finalizar_toque_sprint()
 	
 	elif event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = event
@@ -875,25 +986,40 @@ func _input(event: InputEvent) -> void:
 			_actualizar_swipe_tiro(drag.position)
 		elif drag.index == _pase_touch_id:
 			_actualizar_swipe_pase(drag.position)
+		elif drag.index == _hueco_touch_id:
+			_actualizar_swipe_hueco(drag.position)
+		elif drag.index == _sprint_touch_id:
+			_actualizar_swipe_sprint(drag.position)
 	
 	# B. Soporte Mouse para pruebas en Editor / PC
 	elif event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
+				var boton_mouse: Button = _detectar_boton_tocado(mb.position)
+				if _tiro_touch_id == -1 and boton_mouse == btn_tiro:
+					_tiro_mouse_activo = true
+					_iniciar_toque_tiro(-10, mb.position)
+					return
+				elif _pase_touch_id == -1 and boton_mouse == btn_pase:
+					_pase_mouse_activo = true
+					_iniciar_toque_pase(-11, mb.position)
+					return
+				elif _hueco_touch_id == -1 and boton_mouse == btn_hueco:
+					_hueco_mouse_activo = true
+					_iniciar_toque_hueco(-12, mb.position)
+					return
+				elif _sprint_touch_id == -1 and boton_mouse == btn_sprint:
+					_sprint_mouse_activo = true
+					_iniciar_toque_sprint(-13, mb.position)
+					return
+				_evaluar_doble_toque_parada_rapida(mb.position)
 				if joystick_base:
 					var pos_local_joy: Vector2 = joystick_base.get_global_transform().affine_inverse() * mb.position
 					if pos_local_joy.distance_to(_centro_joystick) <= _radio_maximo_joystick * 1.55:
 						_tocando_joystick = true
 						_actualizar_pomo(pos_local_joy)
 						return
-				var boton_mouse: Button = _detectar_boton_tocado(mb.position)
-				if _tiro_touch_id == -1 and boton_mouse == btn_tiro:
-					_tiro_mouse_activo = true
-					_iniciar_toque_tiro(-10, mb.position)
-				elif _pase_touch_id == -1 and boton_mouse == btn_pase:
-					_pase_mouse_activo = true
-					_iniciar_toque_pase(-11, mb.position)
 			else:
 				if _tocando_joystick and _joystick_touch_id == -1:
 					_soltar_joystick()
@@ -903,6 +1029,12 @@ func _input(event: InputEvent) -> void:
 				if _pase_mouse_activo:
 					_pase_mouse_activo = false
 					_finalizar_toque_pase()
+				if _hueco_mouse_activo:
+					_hueco_mouse_activo = false
+					_finalizar_toque_hueco()
+				if _sprint_mouse_activo:
+					_sprint_mouse_activo = false
+					_finalizar_toque_sprint()
 	
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event
@@ -913,6 +1045,10 @@ func _input(event: InputEvent) -> void:
 			_actualizar_swipe_tiro(mm.position)
 		elif _pase_mouse_activo:
 			_actualizar_swipe_pase(mm.position)
+		elif _hueco_mouse_activo:
+			_actualizar_swipe_hueco(mm.position)
+		elif _sprint_mouse_activo:
+			_actualizar_swipe_sprint(mm.position)
 
 
 ## Detecta qué botón fue presionado usando un área circular ampliada (+margen_tactil_boton_px)
@@ -942,32 +1078,61 @@ func _punto_en_boton(boton: Button, pos_global: Vector2) -> bool:
 	return _detectar_boton_tocado(pos_global) == boton
 
 
-## Inicia toque en Botón TIRO (Ataque: carga potencia y escucha Swipe Up/Down | Defensa: Entrada inmediata)
+func _intentar_finta_tiro_desde_pase() -> bool:
+	var jug: Jugador3D = obtener_jugador_activo()
+	var en_carga_tiro: bool = (_accion_cargando == "TIRO")
+	var en_windup_tiro: bool = (jug != null and is_instance_valid(jug) and jug.tiene_windup_activo() and jug._windup_tipo_accion == "TIRO")
+	if not en_carga_tiro and not en_windup_tiro:
+		return false
+	if jug == null or not is_instance_valid(jug) or not jug.tiene_posesion:
+		return false
+	_accion_cargando = ""
+	_potencia_acumulada = 0.0
+	_gesto_tiro_detectado = Jugador3D.TipoTiro.NORMAL
+	_tiro_touch_id = -1
+	_tiro_mouse_activo = false
+	_resaltar_indicadores_swipe_tiro(Jugador3D.TipoTiro.NORMAL)
+	if barra_potencia:
+		barra_potencia.visible = false
+	jug.ejecutar_finta_tiro()
+	return true
+
+
+## Inicia toque en Botón TIRO (Ataque: carga potencia y Swipe ▲ Vaselina / ▼ Colocado / ◀▶ Impresionante | Defensa: Entrada / ▼ Barrida)
 func _iniciar_toque_tiro(touch_idx: int, pos_inicial: Vector2) -> void:
 	_tiro_touch_id = touch_idx
 	_tiro_pos_inicial = pos_inicial
 	_gesto_tiro_detectado = Jugador3D.TipoTiro.NORMAL
+	_tiro_defensa_barrida_ejecutada = false
+	_animar_boton_presionado(btn_tiro, true)
 	_resaltar_indicadores_swipe_tiro(Jugador3D.TipoTiro.NORMAL)
 	
 	if _modo_defensivo_actual:
-		var jugador: Jugador3D = obtener_jugador_activo()
-		if jugador and is_instance_valid(jugador):
-			jugador.accion_principal_presionada(1.0, Jugador3D.TipoTiro.NORMAL)
 		return
 	
 	_accion_cargando = "TIRO"
 	_potencia_acumulada = 0.18
 
 
-## Evalúa el desplazamiento vertical del dedo en el botón TIRO:
-## - Swipe Down (dy >= umbral) -> Tiro Colocado / Calidad (Efecto Magnus con curva al segundo palo)
-## - Swipe Up   (dy <= -umbral) -> Vaselina / Picadita (Parábola suave sobre el arquero)
 func _actualizar_swipe_tiro(pos_actual: Vector2) -> void:
-	if _modo_defensivo_actual or _accion_cargando != "TIRO":
+	if _modo_defensivo_actual:
+		if not _tiro_defensa_barrida_ejecutada and (pos_actual.y - _tiro_pos_inicial.y) >= umbral_swipe_px:
+			_tiro_defensa_barrida_ejecutada = true
+			var jug_b: Jugador3D = obtener_jugador_activo()
+			if jug_b and is_instance_valid(jug_b):
+				jug_b.accion_principal_presionada(1.0, Jugador3D.TipoTiro.NORMAL, true)
+			if label_gesto_activo:
+				label_gesto_activo.text = "▼ BARRIDA DESLIZANTE"
+				label_gesto_activo.visible = true
+		return
+	if _accion_cargando != "TIRO":
 		return
 	
+	var delta_x: float = pos_actual.x - _tiro_pos_inicial.x
 	var delta_y: float = pos_actual.y - _tiro_pos_inicial.y
-	if delta_y <= -umbral_swipe_px:
+	if absf(delta_x) >= umbral_swipe_px and absf(delta_x) >= absf(delta_y):
+		_gesto_tiro_detectado = Jugador3D.TipoTiro.IMPRESIONANTE
+	elif delta_y <= -umbral_swipe_px:
 		_gesto_tiro_detectado = Jugador3D.TipoTiro.VASELINA
 	elif delta_y >= umbral_swipe_px:
 		_gesto_tiro_detectado = Jugador3D.TipoTiro.COLOCADO
@@ -979,9 +1144,18 @@ func _actualizar_swipe_tiro(pos_actual: Vector2) -> void:
 
 func _finalizar_toque_tiro() -> void:
 	_tiro_touch_id = -1
+	_animar_boton_presionado(btn_tiro, false)
 	_resaltar_indicadores_swipe_tiro(Jugador3D.TipoTiro.NORMAL)
 	if label_gesto_activo:
 		label_gesto_activo.visible = false
+	
+	if _modo_defensivo_actual:
+		if not _tiro_defensa_barrida_ejecutada:
+			var jug_ent: Jugador3D = obtener_jugador_activo()
+			if jug_ent and is_instance_valid(jug_ent):
+				jug_ent.accion_principal_presionada(1.0, Jugador3D.TipoTiro.NORMAL, false)
+		_tiro_defensa_barrida_ejecutada = false
+		return
 	
 	if _accion_cargando == "TIRO":
 		var pot: float = _potencia_acumulada
@@ -996,31 +1170,50 @@ func _finalizar_toque_tiro() -> void:
 		tiro_solicitado.emit(pot, tipo_tiro_final)
 
 
-## Inicia toque en Botón PASE (Ataque: carga potencia y escucha Swipe Up | Defensa: Cambiar Jugador inmediato)
+## Inicia toque en Botón PASE (Ataque: Finta si cargaba tiro, si no carga Pase | Defensa: Cambiar cercano / direccional)
 func _iniciar_toque_pase(touch_idx: int, pos_inicial: Vector2) -> void:
 	_pase_touch_id = touch_idx
 	_pase_pos_inicial = pos_inicial
 	_gesto_pase_detectado = Jugador3D.TipoPase.RASO
-	_resaltar_indicadores_swipe_pase(Jugador3D.TipoPase.RASO)
+	_pase_ignorando_hasta_soltar = false
+	_cambio_direccional_disparado = false
+	_animar_boton_presionado(btn_pase, true)
 	
+	if not _modo_defensivo_actual and _intentar_finta_tiro_desde_pase():
+		_pase_ignorando_hasta_soltar = true
+		return
+	
+	_resaltar_indicadores_swipe_pase(Jugador3D.TipoPase.RASO)
 	if _modo_defensivo_actual:
-		var jugador: Jugador3D = obtener_jugador_activo()
-		if jugador and is_instance_valid(jugador):
-			jugador.accion_pase_presionada(1.0, Jugador3D.TipoPase.RASO)
 		return
 	
 	_accion_cargando = "PASE"
 	_potencia_acumulada = 0.12
 
 
-## Evalúa el desplazamiento vertical del dedo en el botón PASE:
-## - Swipe Up (dy <= -umbral) -> Pase Elevado / Sombrerito (para superar piernas estiradas)
 func _actualizar_swipe_pase(pos_actual: Vector2) -> void:
-	if _modo_defensivo_actual or _accion_cargando != "PASE":
+	if _pase_ignorando_hasta_soltar:
+		return
+	if _modo_defensivo_actual:
+		if not _cambio_direccional_disparado:
+			var delta_cam: Vector2 = pos_actual - _pase_pos_inicial
+			if delta_cam.length() >= 24.0:
+				_cambio_direccional_disparado = true
+				var jug_dir: Jugador3D = obtener_jugador_activo()
+				if jug_dir and is_instance_valid(jug_dir):
+					jug_dir.accion_pase_presionada(1.0, Jugador3D.TipoPase.RASO, delta_cam.normalized())
+				if label_gesto_activo:
+					label_gesto_activo.text = "◀▶ CAMBIO DIRECCIONAL"
+					label_gesto_activo.visible = true
+		return
+	if _accion_cargando != "PASE":
 		return
 	
+	var delta_x: float = pos_actual.x - _pase_pos_inicial.x
 	var delta_y: float = pos_actual.y - _pase_pos_inicial.y
-	if delta_y <= -umbral_swipe_px:
+	if absf(delta_x) >= umbral_swipe_px and absf(delta_x) >= absf(delta_y):
+		_gesto_pase_detectado = Jugador3D.TipoPase.IMPRESIONANTE
+	elif delta_y <= -umbral_swipe_px:
 		_gesto_pase_detectado = Jugador3D.TipoPase.ELEVADO
 	else:
 		_gesto_pase_detectado = Jugador3D.TipoPase.RASO
@@ -1030,9 +1223,21 @@ func _actualizar_swipe_pase(pos_actual: Vector2) -> void:
 
 func _finalizar_toque_pase() -> void:
 	_pase_touch_id = -1
+	_animar_boton_presionado(btn_pase, false)
 	_resaltar_indicadores_swipe_pase(Jugador3D.TipoPase.RASO)
 	if label_gesto_activo:
 		label_gesto_activo.visible = false
+	if _pase_ignorando_hasta_soltar:
+		_pase_ignorando_hasta_soltar = false
+		return
+	
+	if _modo_defensivo_actual:
+		if not _cambio_direccional_disparado:
+			var jug_c: Jugador3D = obtener_jugador_activo()
+			if jug_c and is_instance_valid(jug_c):
+				jug_c.accion_pase_presionada(1.0, Jugador3D.TipoPase.RASO)
+		_cambio_direccional_disparado = false
+		return
 	
 	if _accion_cargando == "PASE":
 		var pot: float = _potencia_acumulada
@@ -1045,6 +1250,111 @@ func _finalizar_toque_pase() -> void:
 		if jugador and is_instance_valid(jugador):
 			jugador.accion_pase_presionada(pot, tipo_pase_final)
 		pase_solicitado.emit(pot, tipo_pase_final)
+
+
+func _iniciar_toque_hueco(touch_idx: int, pos_inicial: Vector2) -> void:
+	_hueco_touch_id = touch_idx
+	_hueco_pos_inicial = pos_inicial
+	_gesto_hueco_detectado = Jugador3D.TipoHueco.FILTRADO_RASO
+	_hueco_tiempo_inicio_s = float(Time.get_ticks_msec()) * 0.001
+	_animar_boton_presionado(btn_hueco, true)
+	if _modo_defensivo_actual:
+		var jug_apr: Jugador3D = obtener_jugador_activo()
+		if jug_apr and is_instance_valid(jug_apr):
+			jug_apr.establecer_apretar_defensivo(true)
+		if label_gesto_activo:
+			label_gesto_activo.text = "APRETAR / INTERCEPTAR"
+			label_gesto_activo.visible = true
+		return
+	_accion_cargando = "HUECO"
+	_potencia_acumulada = 0.12
+	_resaltar_indicadores_swipe_hueco(_gesto_hueco_detectado)
+
+
+func _actualizar_swipe_hueco(pos_actual: Vector2) -> void:
+	if _modo_defensivo_actual or _accion_cargando != "HUECO":
+		return
+	var delta_x: float = pos_actual.x - _hueco_pos_inicial.x
+	var delta_y: float = pos_actual.y - _hueco_pos_inicial.y
+	if absf(delta_x) >= umbral_swipe_px and absf(delta_x) >= absf(delta_y):
+		_gesto_hueco_detectado = Jugador3D.TipoHueco.IMPRESIONANTE
+	elif delta_y <= -umbral_swipe_px:
+		_gesto_hueco_detectado = Jugador3D.TipoHueco.FILTRADO_ELEVADO
+	else:
+		_gesto_hueco_detectado = Jugador3D.TipoHueco.FILTRADO_RASO
+	_resaltar_indicadores_swipe_hueco(_gesto_hueco_detectado)
+
+
+func _finalizar_toque_hueco() -> void:
+	_hueco_touch_id = -1
+	_animar_boton_presionado(btn_hueco, false)
+	if label_gesto_activo:
+		label_gesto_activo.visible = false
+	if _modo_defensivo_actual:
+		var jug_def: Jugador3D = obtener_jugador_activo()
+		if jug_def and is_instance_valid(jug_def):
+			jug_def.establecer_apretar_defensivo(false)
+			var dur_tap: float = (float(Time.get_ticks_msec()) * 0.001) - _hueco_tiempo_inicio_s
+			if dur_tap < 0.18:
+				jug_def.ordenar_presion_equipo()
+		return
+	if _accion_cargando == "HUECO":
+		var pot: float = _potencia_acumulada
+		var tipo_hueco_final: int = _gesto_hueco_detectado
+		_accion_cargando = ""
+		_potencia_acumulada = 0.0
+		_gesto_hueco_detectado = Jugador3D.TipoHueco.FILTRADO_RASO
+		var jugador: Jugador3D = obtener_jugador_activo()
+		if jugador and is_instance_valid(jugador):
+			jugador.accion_hueco_presionada(pot, tipo_hueco_final)
+		hueco_solicitado.emit(pot)
+
+
+func _iniciar_toque_sprint(touch_idx: int, pos_inicial: Vector2) -> void:
+	_sprint_touch_id = touch_idx
+	_sprint_pos_inicial = pos_inicial
+	_sprint_gesto_disparado = false
+	_animar_boton_presionado(btn_sprint, true)
+	var ahora_s: float = float(Time.get_ticks_msec()) * 0.001
+	var jugador: Jugador3D = obtener_jugador_activo()
+	if not _modo_defensivo_actual and (ahora_s - _ultimo_tap_sprint_s) <= 0.30:
+		if jugador and is_instance_valid(jugador) and jugador.tiene_posesion:
+			jugador.ejecutar_toque_certero()
+	_ultimo_tap_sprint_s = ahora_s
+	if jugador and is_instance_valid(jugador):
+		jugador.establecer_sprint_y_presion(true, _modo_defensivo_actual)
+
+
+func _actualizar_swipe_sprint(pos_actual: Vector2) -> void:
+	if _sprint_gesto_disparado or not _modo_defensivo_actual:
+		return
+	var delta_y: float = pos_actual.y - _sprint_pos_inicial.y
+	var jug_s: Jugador3D = obtener_jugador_activo()
+	if delta_y <= -umbral_swipe_px:
+		_sprint_gesto_disparado = true
+		if jug_s and is_instance_valid(jug_s):
+			jug_s.ordenar_presion_equipo()
+		if label_gesto_activo:
+			label_gesto_activo.text = "▲ PRESIÓN 2° DEFENSOR"
+			label_gesto_activo.visible = true
+	elif delta_y >= umbral_swipe_px:
+		_sprint_gesto_disparado = true
+		if jug_s and is_instance_valid(jug_s):
+			jug_s.cancelar_presion_equipo()
+		if label_gesto_activo:
+			label_gesto_activo.text = "▼ CANCELAR PRESIÓN"
+			label_gesto_activo.visible = true
+
+
+func _finalizar_toque_sprint() -> void:
+	_sprint_touch_id = -1
+	_sprint_gesto_disparado = false
+	_animar_boton_presionado(btn_sprint, false)
+	if label_gesto_activo:
+		label_gesto_activo.visible = false
+	var jugador: Jugador3D = obtener_jugador_activo()
+	if jugador and is_instance_valid(jugador):
+		jugador.establecer_sprint_y_presion(false, false)
 
 
 func _resaltar_indicadores_swipe_tiro(tipo_tiro: int) -> void:
@@ -1060,6 +1370,9 @@ func _resaltar_indicadores_swipe_tiro(tipo_tiro: int) -> void:
 		elif tipo_tiro == Jugador3D.TipoTiro.COLOCADO:
 			label_gesto_activo.text = "▼ TIRO COLOCADO (CURVA)"
 			label_gesto_activo.visible = true
+		elif tipo_tiro == Jugador3D.TipoTiro.IMPRESIONANTE:
+			label_gesto_activo.text = "◀▶ DISPARO IMPRESIONANTE"
+			label_gesto_activo.visible = true
 		else:
 			label_gesto_activo.visible = false
 
@@ -1072,6 +1385,21 @@ func _resaltar_indicadores_swipe_pase(tipo_pase: int) -> void:
 		if tipo_pase == Jugador3D.TipoPase.ELEVADO:
 			label_gesto_activo.text = "▲ PASE ELEVADO / SOMBRERITO"
 			label_gesto_activo.visible = true
+		elif tipo_pase == Jugador3D.TipoPase.IMPRESIONANTE:
+			label_gesto_activo.text = "◀▶ PASE IMPRESIONANTE"
+			label_gesto_activo.visible = true
+		else:
+			label_gesto_activo.visible = false
+
+
+func _resaltar_indicadores_swipe_hueco(tipo_hueco: int) -> void:
+	if label_gesto_activo:
+		if tipo_hueco == Jugador3D.TipoHueco.FILTRADO_ELEVADO:
+			label_gesto_activo.text = "▲ HUECO ELEVADO"
+			label_gesto_activo.visible = true
+		elif tipo_hueco == Jugador3D.TipoHueco.IMPRESIONANTE:
+			label_gesto_activo.text = "◀▶ HUECO IMPRESIONANTE"
+			label_gesto_activo.visible = true
 		else:
 			label_gesto_activo.visible = false
 
@@ -1081,46 +1409,24 @@ func _resaltar_indicadores_swipe_pase(tipo_pase: int) -> void:
 # ==============================================================================
 
 func _conectar_botones_respaldo() -> void:
-	if btn_hueco:
-		btn_hueco.button_down.connect(_on_hueco_down)
-		btn_hueco.button_up.connect(_on_hueco_up)
-	if btn_sprint:
-		btn_sprint.button_down.connect(_on_sprint_down)
-		btn_sprint.button_up.connect(_on_sprint_up)
+	# btn_pase, btn_hueco, btn_tiro y btn_sprint se procesan unificados en _input() (táctil y mouse)
+	pass
 
 
 func _on_hueco_down() -> void:
-	if _modo_defensivo_actual:
-		var jugador: Jugador3D = obtener_jugador_activo()
-		if jugador and is_instance_valid(jugador):
-			jugador.accion_hueco_presionada(1.0)
-		return
-	
-	_accion_cargando = "HUECO"
-	_potencia_acumulada = 0.12
+	_iniciar_toque_hueco(-40, Vector2.ZERO)
 
 
 func _on_hueco_up() -> void:
-	if _accion_cargando == "HUECO":
-		var pot: float = _potencia_acumulada
-		_accion_cargando = ""
-		_potencia_acumulada = 0.0
-		var jugador: Jugador3D = obtener_jugador_activo()
-		if jugador and is_instance_valid(jugador):
-			jugador.accion_hueco_presionada(pot)
-		hueco_solicitado.emit(pot)
+	_finalizar_toque_hueco()
 
 
 func _on_sprint_down() -> void:
-	var jugador: Jugador3D = obtener_jugador_activo()
-	if jugador and is_instance_valid(jugador):
-		jugador.establecer_sprint_y_presion(true, _modo_defensivo_actual)
+	_iniciar_toque_sprint(-41, Vector2.ZERO)
 
 
 func _on_sprint_up() -> void:
-	var jugador: Jugador3D = obtener_jugador_activo()
-	if jugador and is_instance_valid(jugador):
-		jugador.establecer_sprint_y_presion(false, false)
+	_finalizar_toque_sprint()
 
 
 func _procesar_carga_potencia(delta: float) -> void:
@@ -1240,16 +1546,26 @@ func _procesar_evento_boton_gamepad(jb: InputEventJoypadButton) -> void:
 			_animar_boton_presionado(btn_pase, true)
 			if _modo_tiro_libre_activo:
 				_on_btn_pase_corto_pressed()
+			elif not _modo_defensivo_actual and _intentar_finta_tiro_desde_pase():
+				_joy_pase_ignorar_release = true
 			else:
-				if _joy_lb_down:
+				_joy_pase_ignorar_release = false
+				var lt_pase: bool = Input.get_joy_axis(jb.device, JOY_AXIS_TRIGGER_LEFT) > 0.25
+				var rb_o_rt_pase: bool = _joy_sprint_down or Input.is_joy_button_pressed(jb.device, JOY_BUTTON_RIGHT_SHOULDER) or Input.get_joy_axis(jb.device, JOY_AXIS_TRIGGER_RIGHT) > 0.25
+				if rb_o_rt_pase and lt_pase:
+					_gesto_pase_detectado = Jugador3D.TipoPase.IMPRESIONANTE
+				elif _joy_lb_down:
 					_gesto_pase_detectado = Jugador3D.TipoPase.ELEVADO
 				else:
 					_gesto_pase_detectado = Jugador3D.TipoPase.RASO
 				_iniciar_toque_pase(-30, Vector2.ZERO)
+				_resaltar_indicadores_swipe_pase(_gesto_pase_detectado)
 		else:
 			_joy_btn_a_down = false
 			_animar_boton_presionado(btn_pase, false)
-			if not _modo_tiro_libre_activo:
+			if _joy_pase_ignorar_release:
+				_joy_pase_ignorar_release = false
+			elif not _modo_tiro_libre_activo:
 				_finalizar_toque_pase()
 		return
 
@@ -1260,10 +1576,17 @@ func _procesar_evento_boton_gamepad(jb: InputEventJoypadButton) -> void:
 			_animar_boton_presionado(btn_tiro, true)
 			if _modo_tiro_libre_activo:
 				_iniciar_tiro_libre_gamepad()
+			elif _modo_defensivo_actual:
+				var jug_def_b: Jugador3D = obtener_jugador_activo()
+				if jug_def_b and is_instance_valid(jug_def_b):
+					jug_def_b.accion_principal_presionada(1.0, Jugador3D.TipoTiro.NORMAL, _joy_lb_down)
 			else:
 				var ry_mod: float = Input.get_joy_axis(jb.device, JOY_AXIS_RIGHT_Y)
 				var lt_mod: bool = Input.get_joy_axis(jb.device, JOY_AXIS_TRIGGER_LEFT) > 0.25
-				if _joy_lb_down or ry_mod < -0.45:
+				var rb_o_rt_tiro: bool = _joy_sprint_down or Input.is_joy_button_pressed(jb.device, JOY_BUTTON_RIGHT_SHOULDER) or Input.get_joy_axis(jb.device, JOY_AXIS_TRIGGER_RIGHT) > 0.25
+				if rb_o_rt_tiro and lt_mod:
+					_gesto_tiro_detectado = Jugador3D.TipoTiro.IMPRESIONANTE
+				elif _joy_lb_down or ry_mod < -0.45:
 					_gesto_tiro_detectado = Jugador3D.TipoTiro.VASELINA
 				elif lt_mod or ry_mod > 0.45:
 					_gesto_tiro_detectado = Jugador3D.TipoTiro.COLOCADO
@@ -1277,7 +1600,7 @@ func _procesar_evento_boton_gamepad(jb: InputEventJoypadButton) -> void:
 			_animar_boton_presionado(btn_tiro, false)
 			if _modo_tiro_libre_activo:
 				_ejecutar_tiro_libre_gamepad()
-			else:
+			elif not _modo_defensivo_actual:
 				_finalizar_toque_tiro()
 		return
 
@@ -1286,7 +1609,17 @@ func _procesar_evento_boton_gamepad(jb: InputEventJoypadButton) -> void:
 		if jb.pressed:
 			_joy_btn_y_down = true
 			_animar_boton_presionado(btn_hueco, true)
+			var lt_h: bool = Input.get_joy_axis(jb.device, JOY_AXIS_TRIGGER_LEFT) > 0.25
+			var rb_o_rt_h: bool = _joy_sprint_down or Input.is_joy_button_pressed(jb.device, JOY_BUTTON_RIGHT_SHOULDER) or Input.get_joy_axis(jb.device, JOY_AXIS_TRIGGER_RIGHT) > 0.25
 			_on_hueco_down()
+			if not _modo_defensivo_actual:
+				if rb_o_rt_h and lt_h:
+					_gesto_hueco_detectado = Jugador3D.TipoHueco.IMPRESIONANTE
+				elif _joy_lb_down:
+					_gesto_hueco_detectado = Jugador3D.TipoHueco.FILTRADO_ELEVADO
+				else:
+					_gesto_hueco_detectado = Jugador3D.TipoHueco.FILTRADO_RASO
+				_resaltar_indicadores_swipe_hueco(_gesto_hueco_detectado)
 		else:
 			_joy_btn_y_down = false
 			_animar_boton_presionado(btn_hueco, false)
@@ -1394,12 +1727,14 @@ func _procesar_input_gamepad(delta: float) -> void:
 				_gamepad_stick_activo = false
 				_soltar_joystick()
 	
-	# 3. SPRINT ANALÓGICO POR GATILLO RT (TRIGGER RIGHT)
+	# 3. SPRINT ANALÓGICO POR GATILLO RT Y APRETAR / MATCH-UP POR GATILLO LT
 	var rt_activo: bool = false
+	var lt_activo: bool = false
 	for dev: int in dispositivos:
 		if Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_RIGHT) > 0.25:
 			rt_activo = true
-			break
+		if Input.get_joy_axis(dev, JOY_AXIS_TRIGGER_LEFT) > 0.25:
+			lt_activo = true
 	
 	if rt_activo and not _joy_sprint_down:
 		_joy_sprint_down = true
@@ -1409,6 +1744,14 @@ func _procesar_input_gamepad(delta: float) -> void:
 		_joy_sprint_down = false
 		_animar_boton_presionado(btn_sprint, false)
 		_on_sprint_up()
+	
+	if lt_activo != _joy_lt_down:
+		_joy_lt_down = lt_activo
+		if _modo_defensivo_actual:
+			var jug_lt: Jugador3D = obtener_jugador_activo()
+			if jug_lt and is_instance_valid(jug_lt):
+				jug_lt.establecer_apretar_defensivo(lt_activo)
+			_animar_boton_presionado(btn_hueco, lt_activo)
 
 
 # ==============================================================================
@@ -1426,6 +1769,16 @@ func _actualizar_pomo(pos_local: Vector2) -> void:
 	joystick_pomo.position = _centro_joystick + vector_desplazamiento - (joystick_pomo.size * 0.5)
 	
 	var direccion_normalizada: Vector2 = vector_desplazamiento / _radio_maximo_joystick
+	var mag_actual: float = direccion_normalizada.length()
+	var ahora_s: float = float(Time.get_ticks_msec()) * 0.001
+	if mag_actual < 0.42:
+		_joy_t_bajo_umbral_s = ahora_s
+	elif _joy_ultima_magnitud < 0.42 and mag_actual >= 0.88 and (ahora_s - _joy_t_bajo_umbral_s) <= 0.16 and not _modo_defensivo_actual:
+		var jug_tc: Jugador3D = obtener_jugador_activo()
+		if jug_tc != null and is_instance_valid(jug_tc) and jug_tc.tiene_posesion and jug_tc.sprint_activo:
+			jug_tc.ejecutar_toque_certero(Vector3(direccion_normalizada.x, 0.0, direccion_normalizada.y))
+	_joy_ultima_magnitud = mag_actual
+	
 	_direccion_joystick_actual = direccion_normalizada
 	joystick_movido.emit(direccion_normalizada)
 	var jugador: Jugador3D = obtener_jugador_activo()
@@ -1436,6 +1789,8 @@ func _actualizar_pomo(pos_local: Vector2) -> void:
 func _soltar_joystick() -> void:
 	_tocando_joystick = false
 	_joystick_touch_id = -1
+	_joy_ultima_magnitud = 0.0
+	_joy_t_bajo_umbral_s = float(Time.get_ticks_msec()) * 0.001
 	_direccion_joystick_actual = Vector2.ZERO
 	joystick_movido.emit(Vector2.ZERO)
 	_resetear_joystick()
