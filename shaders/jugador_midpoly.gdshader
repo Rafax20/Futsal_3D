@@ -193,6 +193,9 @@ void fragment() {
 	// y preservación cromática directa para Rostro/Piel (zona 1) y Botines (zona 7).
 	float luma_tela = dot(muestra_albedo.rgb, vec3(0.299, 0.587, 0.114));
 	float sombreado_tela = clamp(luma_tela * 1.45, 0.42, 1.15);
+	if (id_zona_malla == 3 && zona == 3) {
+		sombreado_tela = mix(0.92, 1.05, smoothstep(0.48, 0.88, luma_tela));
+	}
 
 	vec3 color_texturizado = color_zona * sombreado_tela;
 	if (zona == 1) {

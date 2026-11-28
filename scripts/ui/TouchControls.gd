@@ -41,7 +41,8 @@ signal joystick_movido(direccion: Vector2)
 @onready var joystick_base: Control = $JoystickBase
 @onready var joystick_pomo: Panel = $JoystickBase/Pomo
 
-# Referencias a los 4 botones de acción contextuales
+# Referencias al contenedor y a los 4 botones de acción contextuales
+@onready var botones_accion: Control = get_node_or_null("BotonesAccion") as Control
 @onready var btn_pase: Button = $BotonesAccion/BotonPase
 @onready var btn_hueco: Button = $BotonesAccion/BotonHueco
 @onready var btn_tiro: Button = $BotonesAccion/BotonTiro

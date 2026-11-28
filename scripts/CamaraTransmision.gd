@@ -42,21 +42,21 @@ enum ModoCamara {
 @export var limite_max_z: float = 3.5
 
 @export_group("Tiro Libre Cinemático (Over-The-Shoulder)")
-## Distancia detrás del balón para la vista de tiro libre (3.8 m).
-@export var distancia_detras_tl: float = 3.8
-## Altura de la cámara en tiro libre (1.6 m).
-@export var altura_tl: float = 1.6
-## Desplazamiento lateral horizontal (0.8 a 1.0 m) para lograr un plano "sobre el hombro" (Over-The-Shoulder) despejado.
-@export_range(0.8, 1.0, 0.02) var offset_lateral_tl: float = 0.90
+## Distancia detrás del balón para encuadre centrado de cuerpo entero estilo eFootball (5.55 m).
+@export var distancia_detras_tl: float = 5.55
+## Altura de la cámara en tiro libre para ver sobre los hombros de la barrera hacia el travesaño (1.85 m).
+@export var altura_tl: float = 1.85
+## Desplazamiento lateral horizontal (0.0 m = balón centrado en x=50% con lanzador perfilado en diagonal).
+@export_range(-0.6, 1.0, 0.02) var offset_lateral_tl: float = 0.0
 ## Factor de interpolación (0..1) entre el balón y el arco rival para el punto de mira de `look_at()`.
 @export_range(0.35, 0.85, 0.05) var factor_punto_mira_tl: float = 0.62
-## Altura del punto intermedio de mira entre balón y portería.
-@export var altura_punto_mira_tl: float = 1.05
-## Duración de transición suave entre modos de cámara (segundos).
-@export var duracion_transicion_tl: float = 0.78
+## Altura del punto pivote de mira para situar el balón en ~74% de pantalla y el travesaño despejado arriba.
+@export var altura_punto_mira_tl: float = 0.42
+## Duración de transición ágil entre modos de cámara (segundos).
+@export var duracion_transicion_tl: float = 0.24
 
 @export_group("FOV y Calibración Óptica")
-@export var fov_tiro_libre: float = 50.0
+@export var fov_tiro_libre: float = 46.0
 @export var fov_broadcast: float = 50.0
 @export var fov_cenital: float = 50.0
 
@@ -73,10 +73,11 @@ var _pos_origen_tl: Vector3 = Vector3.ZERO
 var _pos_arco_rival_tl: Vector3 = Vector3.ZERO
 var _dir_base_arco_tl: Vector3 = Vector3(1.0, 0.0, 0.0)
 var _distancia_barrera_tl: float = 5.0
-var _offset_lateral_actual_tl: float = 0.90
+var _offset_lateral_actual_tl: float = 0.0
 var _angulo_paneo_yaw_tl: float = 0.0
 var _balon_pateado_tl: bool = false
 var _tiempo_desde_patada_tl: float = 0.0
+var _progreso_dolly_carrera_tl: float = 0.0
 
 var _tf_origen_transicion: Transform3D
 var _tf_destino_transicion: Transform3D
@@ -146,9 +147,10 @@ func activar_camara_tiro_libre(
 	_pos_origen_tl = pos_balon
 	_pos_arco_rival_tl = pos_arco
 	_distancia_barrera_tl = dist_barrera
-	_offset_lateral_actual_tl = offset_lateral_tl if offset_perfil < 0.0 else clampf(offset_perfil, 0.8, 1.0)
+	_offset_lateral_actual_tl = offset_lateral_tl if offset_perfil < -0.9 else clampf(offset_perfil, -0.6, 1.0)
 	_balon_pateado_tl = false
 	_tiempo_desde_patada_tl = 0.0
+	_progreso_dolly_carrera_tl = 0.0
 
 	if _en_cinematica_activa:
 		_en_cinematica_activa = false
@@ -168,6 +170,7 @@ func activar_camara_tiro_libre(
 
 	# Restablecer FOV, ángulo y altura de cámara en vista de tiro
 	fov = fov_tiro_libre
+	_sincronizar_etiquetas_ots_jugadores(true)
 
 	var tf_objetivo: Transform3D = _calcular_transform_tiro_libre()
 
@@ -193,20 +196,23 @@ func _calcular_transform_tiro_libre() -> Transform3D:
 	var dir_arco: Vector3 = _dir_base_arco_tl.rotated(Vector3.UP, _angulo_paneo_yaw_tl).normalized()
 	var vec_derecha: Vector3 = Vector3(-dir_arco.z, 0.0, dir_arco.x).normalized()
 
-	# Posición de la cámara Over-The-Shoulder:
-	# 3.8 m detrás del balón, altura calibrada (1.6 m) y offset lateral (0.9 m)
+	# Dolly-in cinético sutil en el último tramo de carrera previa al impacto
+	var peso_dolly: float = smoothstep(0.42, 1.0, _progreso_dolly_carrera_tl)
+	var dist_efectiva: float = distancia_detras_tl - peso_dolly * 0.92
+
+	# Posición de la cámara centrada estilo eFootball: detrás del balón y mirando hacia el arco
 	var pos_camara: Vector3 = (
 		_pos_origen_tl
-		- dir_arco * distancia_detras_tl
+		- dir_arco * dist_efectiva
 		+ vec_derecha * _offset_lateral_actual_tl
 	)
 	pos_camara.y = altura_tl
 
 	# Punto pivote fijo vinculado a (Ball.position + base_forward)
 	# en lugar de alternar o quedar huérfano entre coordenadas viejas y nuevas
-	var dist_pivote: float = 7.5
+	var dist_pivote: float = 8.5
 	var punto_pivote_target: Vector3 = _pos_origen_tl + dir_arco * dist_pivote + vec_derecha * (_offset_lateral_actual_tl * 0.25)
-	punto_pivote_target.y = altura_punto_mira_tl
+	punto_pivote_target.y = altura_punto_mira_tl + peso_dolly * 0.22
 
 	var tf_objetivo: Transform3D = Transform3D().looking_at(punto_pivote_target - pos_camara, Vector3.UP)
 	tf_objetivo.origin = pos_camara
@@ -241,15 +247,45 @@ func notificar_impacto_tiro_libre() -> void:
 	_tiempo_desde_patada_tl = 0.0
 
 
+## Aplica un sutil avance cinético (dolly-in) durante el tramo final de la carrera previa al impacto
+func actualizar_dolly_carrera_tl(progreso_carrera: float) -> void:
+	_progreso_dolly_carrera_tl = clampf(progreso_carrera, 0.0, 1.0)
+	if modo_camara == ModoCamara.TIRO_LIBRE and not _balon_pateado_tl:
+		_tf_destino_transicion = _calcular_transform_tiro_libre()
+		global_transform = _tf_destino_transicion
+
+
+## Oculta las etiquetas 3D de barrera/arquero rival en vista OTS para despejar el travesaño y restaura en Broadcast
+func _sincronizar_etiquetas_ots_jugadores(en_ots: bool) -> void:
+	if get_tree() == null:
+		return
+	var jugadores: Array[Node] = get_tree().get_nodes_in_group("jugadores_futsal")
+	for n: Node in jugadores:
+		var j: Jugador3D = n as Jugador3D
+		if j != null and is_instance_valid(j) and j.has_method("configurar_visibilidad_etiqueta_ots"):
+			var mostrar_discreta: bool = (j.equipo == Jugador3D.Equipo.LOCAL and j.es_controlado)
+			j.configurar_visibilidad_etiqueta_ots(en_ots, mostrar_discreta)
+
+
 ## Inicia la transición interpolada suave de regreso a la vista broadcast
 func regresar_a_broadcast(duracion: float = 0.9) -> void:
 	_en_cinematica_activa = false
+	_progreso_dolly_carrera_tl = 0.0
+	_sincronizar_etiquetas_ots_jugadores(false)
 	aplicar_lod_bias_personajes(1.0)
 	if not is_current():
 		make_current()
 	if modo_camara == ModoCamara.BROADCAST or modo_camara == ModoCamara.TRANSICION_BROADCAST:
 		return
 	fov = fov_broadcast
+	if duracion <= 0.01:
+		var tf_inm: Transform3D = _obtener_transform_broadcast()
+		global_transform = tf_inm
+		_tf_origen_transicion = tf_inm
+		_tf_destino_transicion = tf_inm
+		_t_transicion_acumulada = 0.0
+		modo_camara = ModoCamara.BROADCAST
+		return
 	_tf_origen_transicion = global_transform
 	_t_transicion_acumulada = 0.0
 	_duracion_transicion_actual = duracion
@@ -348,7 +384,9 @@ func activar_camara_repeticion(pos_contacto: Vector3) -> void:
 func activar_camara_cenital_seleccion(centro_campo_ofensivo: Vector3 = Vector3(10.0, 0.0, 0.0), altura_cenital: float = 24.5, _inmediato: bool = true) -> void:
 	_balon_pateado_tl = false
 	_tiempo_desde_patada_tl = 0.0
+	_progreso_dolly_carrera_tl = 0.0
 	_angulo_paneo_yaw_tl = 0.0
+	_sincronizar_etiquetas_ots_jugadores(false)
 	fov = fov_cenital
 	var pos_cam: Vector3 = Vector3(centro_campo_ofensivo.x, altura_cenital, centro_campo_ofensivo.z)
 	var punto_mira: Vector3 = Vector3(centro_campo_ofensivo.x, 0.0, centro_campo_ofensivo.z)
@@ -451,32 +489,29 @@ func _procesar_seguimiento_tiro_libre(delta: float) -> void:
 		_balon_pateado_tl = true
 
 	if not _balon_pateado_tl:
-		# Mientras no se haya pateado, interpolar suavemente el ángulo de paneo Over-The-Shoulder
-		global_transform = global_transform.interpolate_with(_tf_destino_transicion, clampf(delta * 12.0, 0.0, 1.0))
+		global_transform = global_transform.interpolate_with(_tf_destino_transicion, clampf(delta * 14.0, 0.0, 1.0))
 		return
 
 	_tiempo_desde_patada_tl += delta
 
-	# Regla eFootball: Al rebasar la barrera (5.0 metros), transicionar con interpolación suave a la vista de seguimiento aéreo
-	if dist_origen >= _distancia_barrera_tl:
-		regresar_a_broadcast(0.85)
-		return
-
-	# Timeout de contingencia (rebote en barrera, detención, etc.)
 	var vel_balon: float = 0.0
 	if balon is RigidBody3D:
 		vel_balon = (balon as RigidBody3D).linear_velocity.length()
 
-	if _tiempo_desde_patada_tl > 1.35 or (_tiempo_desde_patada_tl > 0.35 and vel_balon < 0.9):
-		regresar_a_broadcast(0.85)
+	# Retener OTS durante todo el vuelo (~1.18 s) para apreciar curva y caída; corte ágil (0.26 s) después
+	if _tiempo_desde_patada_tl > 1.18 or (_tiempo_desde_patada_tl > 0.42 and vel_balon < 1.1):
+		regresar_a_broadcast(0.26)
 		return
 
-	# Seguimiento suave de elevación y trayectoria del balón mientras se aproxima a la barrera
-	var punto_mira_vuelo: Vector3 = pos_b.lerp(_pos_arco_rival_tl + Vector3(0.0, 1.1, 0.0), 0.45)
-	var dir_mira: Vector3 = punto_mira_vuelo - global_position
+	# Elevación suave de grúa (+0.42 m) manteniendo el encuadre trasero centrado sobre la trayectoria
+	var peso_grua: float = clampf(_tiempo_desde_patada_tl / 0.70, 0.0, 1.0)
+	var altura_vuelo: float = lerpf(global_position.y, altura_tl + 0.42 * peso_grua, clampf(delta * 4.5, 0.0, 1.0))
+	var punto_mira_vuelo: Vector3 = pos_b.lerp(_pos_arco_rival_tl + Vector3(0.0, 0.95, 0.0), 0.58)
+	var dir_mira: Vector3 = punto_mira_vuelo - Vector3(global_position.x, altura_vuelo, global_position.z)
 	if dir_mira.length_squared() > 0.01:
-		var tf_mira: Transform3D = global_transform.looking_at(punto_mira_vuelo, Vector3.UP)
-		global_transform = global_transform.interpolate_with(tf_mira, clampf(delta * 5.5, 0.0, 1.0))
+		var tf_mira: Transform3D = Transform3D().looking_at(dir_mira, Vector3.UP)
+		tf_mira.origin = Vector3(global_position.x, altura_vuelo, global_position.z)
+		global_transform = global_transform.interpolate_with(tf_mira, clampf(delta * 5.2, 0.0, 1.0))
 
 
 func _obtener_nodo_balon() -> Node3D:

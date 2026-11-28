@@ -32,23 +32,23 @@ var _t_cooldown_impacto_barrera: float = 0.0
 			physics_material_override.bounce = valor
 
 ## Coeficiente de fricción en contacto con suelo, paredes y porterías.
-@export_range(0.0, 1.0, 0.01) var friccion_suelo: float = 0.45:
+@export_range(0.0, 1.0, 0.01) var friccion_suelo: float = 0.08:
 	set(valor):
 		friccion_suelo = valor
-		if is_node_ready() and physics_material_override:
+		if is_node_ready() and physics_material_override != null:
 			physics_material_override.friction = valor
 
-## Amortiguación lineal constante que simula la resistencia en pista de fútsal (linear_damp = 0.12).
-@export_range(0.0, 10.0, 0.05) var amortiguacion_lineal: float = 0.12:
+## Amortiguación lineal del cuerpo rígido. Valor bajo para simular parqué de futsal.
+@export_range(0.0, 10.0, 0.005) var amortiguacion_lineal: float = 0.035:
 	set(valor):
 		amortiguacion_lineal = valor
 		linear_damp = valor
 
-## Desaceleración suave y constante de rodadura sobre el parqué (m/s²).
-@export var desaceleracion_rodadura: float = 0.85
+## Desaceleración adicional de rodadura sobre el parqué (m/s²).
+@export var desaceleracion_rodadura: float = 0.18
 
-## Amortiguación angular que frena la rotación del balón sobre su propio eje (angular_damp = 1.3).
-@export_range(0.0, 10.0, 0.05) var amortiguacion_giro: float = 1.3:
+## Amortiguación angular del balón sobre su propio eje.
+@export_range(0.0, 10.0, 0.05) var amortiguacion_giro: float = 0.8:
 	set(valor):
 		amortiguacion_giro = valor
 		angular_damp = valor
@@ -78,6 +78,9 @@ var _t_cooldown_impacto_barrera: float = 0.0
 
 ## Factor de torque negativo sobre el eje X de la cámara para generar backspin regresivo en "Cucharita" (N·m·s).
 @export var backspin_factor: float = 0.32
+
+## Aceleración vertical descendente adicional por efecto Topspin ("Folha Seca") en tiros libres (m/s²).
+@export var aceleracion_folha_seca: float = 9.2
 
 # Referencias a nodos hijos
 @onready var collision_shape_3d: CollisionShape3D = $CollisionShape3D
@@ -123,6 +126,9 @@ var _fuerza_magnus_inicial: float = 0.0
 var _vector_fuerza_magnus: Vector3 = Vector3.ZERO
 var _vel_avance_minima: float = 0.0
 var _tiempo_magnus: float = 0.0
+var _folha_seca_activa: bool = false
+var _intensidad_folha_seca: float = 0.0
+var _tiempo_vuelo_estimado_tl: float = 0.60
 
 
 ## Retorna el radio exacto de la colisión o malla del balón para contacto perfecto con el suelo
@@ -189,37 +195,50 @@ func _physics_process(delta: float) -> void:
 ## y densidad del balón de fútsal (`fuerza_magnus = vector_lateral * curvatura_swipe * factor_spin`)
 ## con decaimiento exponencial (F_magnus * e^(-lambda * t)), garantizando avance continuo hacia portería.
 func _aplicar_curva_tiro_colocado(delta: float) -> void:
-	if not _efecto_magnus_activo:
+	if not _efecto_magnus_activo and not _folha_seca_activa:
 		return
 	
 	_tiempo_magnus += delta
 	var vel_plana: Vector3 = Vector3(linear_velocity.x, 0.0, linear_velocity.z)
 	var vel_avance_actual: float = vel_plana.dot(_dir_avance_tiro)
 	
-	# Si el tiempo de vuelo concluyó, o el balón chocó/perdió su avance hacia el arco, desactivar curva
+	# Si el tiempo de vuelo concluyó, o el balón chocó/perdió su avance hacia el arco, desactivar curva y dip
 	if _tiempo_magnus > 1.85 or vel_avance_actual < maxf(1.8, _vel_avance_minima * 0.25):
 		_efecto_magnus_activo = false
+		_folha_seca_activa = false
+		_intensidad_folha_seca = 0.0
 		return
 	
-	# Fuerza Magnus con decaimiento exponencial: F(t) = fuerza_magnus * e^(-lambda * t)
-	var factor_exponencial: float = exp(-lambda_decaimiento_magnus * _tiempo_magnus)
-	var fuerza_lateral: Vector3 = _vector_fuerza_magnus * factor_exponencial
-	if fuerza_lateral.length_squared() < 0.0001:
-		fuerza_lateral = _dir_lateral_curva * (_fuerza_magnus_inicial * factor_exponencial)
-	fuerza_lateral.y = 0.0
-	apply_central_force(fuerza_lateral)
-	
-	# Garantizar que el componente de avance hacia la portería nunca se invierta ni sea anulado por la curva
-	if _dir_lateral_curva.length_squared() > 0.01:
-		var vel_despues: Vector3 = Vector3(linear_velocity.x, 0.0, linear_velocity.z)
-		var avance_actual: float = vel_despues.dot(_dir_avance_tiro)
-		var comp_lateral: float = vel_despues.dot(_dir_lateral_curva)
-		var max_lateral_permitido: float = maxf(1.5, avance_actual * 0.42)
-		if abs(comp_lateral) > max_lateral_permitido:
-			var lateral_corregido: float = clampf(comp_lateral, -max_lateral_permitido, max_lateral_permitido)
-			var nueva_vel_plana: Vector3 = _dir_avance_tiro * avance_actual + _dir_lateral_curva * lateral_corregido
-			linear_velocity.x = nueva_vel_plana.x
-			linear_velocity.z = nueva_vel_plana.z
+	if _efecto_magnus_activo:
+		# Fuerza Magnus con decaimiento exponencial: F(t) = fuerza_magnus * e^(-lambda * t)
+		var factor_exponencial: float = exp(-lambda_decaimiento_magnus * _tiempo_magnus)
+		var fuerza_lateral: Vector3 = _vector_fuerza_magnus * factor_exponencial
+		if fuerza_lateral.length_squared() < 0.0001:
+			fuerza_lateral = _dir_lateral_curva * (_fuerza_magnus_inicial * factor_exponencial)
+		fuerza_lateral.y = 0.0
+		apply_central_force(fuerza_lateral)
+		
+		# Garantizar que el componente de avance hacia la portería nunca se invierta ni sea anulado por la curva
+		if _dir_lateral_curva.length_squared() > 0.01:
+			var vel_despues: Vector3 = Vector3(linear_velocity.x, 0.0, linear_velocity.z)
+			var avance_actual: float = vel_despues.dot(_dir_avance_tiro)
+			var comp_lateral: float = vel_despues.dot(_dir_lateral_curva)
+			var max_lateral_permitido: float = maxf(1.5, avance_actual * 0.42)
+			if abs(comp_lateral) > max_lateral_permitido:
+				var lateral_corregido: float = clampf(comp_lateral, -max_lateral_permitido, max_lateral_permitido)
+				var nueva_vel_plana: Vector3 = _dir_avance_tiro * avance_actual + _dir_lateral_curva * lateral_corregido
+				linear_velocity.x = nueva_vel_plana.x
+				linear_velocity.z = nueva_vel_plana.z
+
+	if _folha_seca_activa:
+		if global_position.y <= 0.24:
+			_folha_seca_activa = false
+			_intensidad_folha_seca = 0.0
+		else:
+			var prog_vuelo: float = clampf(_tiempo_magnus / maxf(0.25, _tiempo_vuelo_estimado_tl), 0.0, 1.35)
+			var peso_dip: float = smoothstep(0.20, 0.68, prog_vuelo)
+			var fuerza_dip_y: float = -aceleracion_folha_seca * _intensidad_folha_seca * peso_dip * mass
+			apply_central_force(Vector3(0.0, fuerza_dip_y, 0.0))
 
 
 func _configurar_fisicas() -> void:
@@ -257,44 +276,55 @@ func _on_cuerpo_contactado(body: Node) -> void:
 	if body != null and (body.is_in_group("postes_arco") or body.name == "MarcoPostes"):
 		# Impacto con poste o travesaño: cancelar efecto Magnus para rebote balístico 100% natural
 		_efecto_magnus_activo = false
+		_folha_seca_activa = false
+		_intensidad_folha_seca = 0.0
 		_fuerza_magnus_inicial = 0.0
 		_tiempo_magnus = 99.0
 		_dir_lateral_curva = Vector3.ZERO
 	elif body != null and (body.is_in_group("red_porteria") or body.name.begins_with("RedColision") or body.name.findn("Red") != -1):
 		# Impacto con red interior: amortiguación drástica para que el balón caiga muerto en la portería
+		_folha_seca_activa = false
+		_intensidad_folha_seca = 0.0
 		_amortiguar_en_red()
 	elif estado == EstadoBalon.LIBRE and body is Jugador3D:
+		_folha_seca_activa = false
+		_intensidad_folha_seca = 0.0
 		registrar_contacto_jugador(body as Node3D)
 
 
-## Controla la fricción de rodadura constante y orgánica sobre la pista sin frenazos artificiales
+## Controla la rodadura del balón sobre la pista sin frenazos artificiales.
 func _controlar_rodadura_y_velocidad(delta: float = 0.016) -> void:
 	var vel_actual: float = linear_velocity.length()
-	
+
 	if vel_actual < 1.2:
 		receptor_destino = null
-	
+
 	if _en_pase_hueco:
 		_tiempo_pase_hueco += delta
 		if vel_actual < 1.0 or _tiempo_pase_hueco > 2.8:
 			_en_pase_hueco = false
-	
-	# Fricción de rodadura constante y lineal cuando el balón rueda a ras de suelo
+
+	# Aplicar resistencia de rodadura solo cuando el balón está cerca del suelo.
 	if global_position.y < 0.36 and vel_actual > umbral_detencion:
 		var vel_xz: Vector2 = Vector2(linear_velocity.x, linear_velocity.z)
 		var rapidez_xz: float = vel_xz.length()
+
 		if rapidez_xz > 0.01:
-			var desacel_efectiva: float = desaceleracion_rodadura * (0.35 if vel_actual > 16.0 else 1.0)
-			var nueva_rapidez_xz: float = move_toward(rapidez_xz, 0.0, desacel_efectiva * delta)
+			var desacel_efectiva: float = desaceleracion_rodadura
+			var nueva_rapidez_xz: float = move_toward(
+				rapidez_xz,
+				0.0,
+				desacel_efectiva * delta
+			)
 			var dir_xz: Vector2 = vel_xz / rapidez_xz
 			linear_velocity.x = dir_xz.x * nueva_rapidez_xz
 			linear_velocity.z = dir_xz.y * nueva_rapidez_xz
-		
-		# Amortiguar micro-botes verticales propios del balón pesado de futsal
-		if abs(linear_velocity.y) < 0.45:
+
+		# Amortiguar únicamente micro-botes verticales.
+		if absf(linear_velocity.y) < 0.45:
 			linear_velocity.y *= 0.80
-	
-	# Limitar a velocidad máxima
+
+	# Limitar a velocidad máxima y limpiar únicamente la velocidad residual.
 	vel_actual = linear_velocity.length()
 	if vel_actual > velocidad_maxima:
 		linear_velocity = linear_velocity.normalized() * velocidad_maxima
@@ -303,6 +333,8 @@ func _controlar_rodadura_y_velocidad(delta: float = 0.016) -> void:
 		angular_velocity = Vector3.ZERO
 		_en_pase_hueco = false
 		_efecto_magnus_activo = false
+		_folha_seca_activa = false
+		_intensidad_folha_seca = 0.0
 
 
 ## Procesa la respuesta física, desvíos y atajadas anatómicas ante impactos con las hitboxes del arquero
@@ -314,6 +346,8 @@ func procesar_impacto_arquero(zona: String, arquero: Jugador3D) -> void:
 	
 	_t_cooldown_impacto_arquero = 0.35
 	_efecto_magnus_activo = false
+	_folha_seca_activa = false
+	_intensidad_folha_seca = 0.0
 	receptor_destino = null
 	toques_en_jugada += 1
 	sleeping = false
@@ -612,6 +646,8 @@ func liberar(impulso: Vector3, equipo_origen: int = -1, es_pase_pie_companero: b
 	estado = EstadoBalon.LIBRE
 	_en_pase_hueco = false
 	_efecto_magnus_activo = false
+	_folha_seca_activa = false
+	_intensidad_folha_seca = 0.0
 	_vector_fuerza_magnus = Vector3.ZERO
 	linear_damp = amortiguacion_lineal
 	portador_actual = null
@@ -705,7 +741,9 @@ func liberar_tiro_libre_swipe(
 	curvatura_swipe: float,
 	equipo_origen: int = 0,
 	camera: Camera3D = null,
-	es_cucharita: bool = false
+	es_cucharita: bool = false,
+	intensidad_folha_seca: float = 0.0,
+	t_vuelo_estimado: float = 0.60
 ) -> void:
 	var cam_activa: Camera3D = camera
 	if cam_activa == null and get_viewport() != null:
@@ -741,23 +779,54 @@ func liberar_tiro_libre_swipe(
 	_dir_lateral_curva = fuerza_magnus.normalized() if _fuerza_magnus_inicial > 0.001 else vector_lateral * signf(curvatura_swipe)
 	_efecto_magnus_activo = (absf(curvatura_swipe) > 0.04)
 	_tiempo_magnus = 0.0
+	_folha_seca_activa = (not es_cucharita and intensidad_folha_seca > 0.02)
+	_intensidad_folha_seca = clampf(intensidad_folha_seca, 0.0, 1.35)
+	_tiempo_vuelo_estimado_tl = maxf(0.25, t_vuelo_estimado)
 	
-	# Si no fue cucharita con backspin, asignar rotación angular visual sobre el eje vertical coherente con el spin Magnus
+	# Si hay topspin folha seca, añadir rotación frontal (topspin) visual coherente además del giro lateral Magnus
 	if not es_cucharita:
-		angular_velocity = Vector3(0.0, -curvatura_swipe * 18.0, 0.0)
+		var eje_topspin: Vector3 = vector_lateral
+		angular_velocity = eje_topspin * (14.0 * _intensidad_folha_seca) + Vector3(0.0, -curvatura_swipe * 18.0, 0.0)
 	elif absf(curvatura_swipe) > 0.04:
 		angular_velocity.y = -curvatura_swipe * 12.0
 
 
-## Calcula el módulo del impulso (N·s) necesario para que el balón, rodando bajo linear_damp + fricción de rodadura
-## constante, recorra `distancia` metros y llegue con `vel_llegada` m/s (el receptor lo intercepta en movimiento).
-## Modelo: v(t) = v0·e^(-d·t) - a_roll·t  =>  v0 ≈ v_llegada + d·D + a_roll·t_estimado
+## Calcula el impulso (N·s) necesario para recorrer una distancia y llegar
+## con una velocidad objetivo, considerando linear_damp y desaceleración de rodadura.
 func calcular_impulso_rodado(distancia: float, vel_llegada: float = 4.5) -> float:
-	var v_est: float = vel_llegada + distancia * amortiguacion_lineal
-	var v_media: float = maxf(3.0, (v_est + vel_llegada) * 0.5)
-	var t_vuelo: float = distancia / v_media
-	var v0: float = clampf(v_est + desaceleracion_rodadura * t_vuelo, 5.0, 24.0)
-	return v0 * masa_balon
+	var distancia_segura: float = maxf(0.0, distancia)
+	var velocidad_final: float = maxf(0.5, vel_llegada)
+	var amortiguacion: float = maxf(0.0, amortiguacion_lineal)
+	var desaceleracion: float = maxf(0.0, desaceleracion_rodadura)
+
+	if distancia_segura <= 0.01:
+		return velocidad_final * masa_balon
+
+	# Primera estimación: velocidad media entre salida y llegada.
+	var velocidad_inicial: float = velocidad_final + desaceleracion * (
+		distancia_segura / velocidad_final
+	)
+
+	# Refinar el tiempo de recorrido y resolver la ecuación diferencial
+	# hacia atrás: v0 = (vf + a/d) * exp(d*t) - a/d.
+	for _iteracion: int in range(4):
+		var velocidad_media: float = maxf(
+			0.5,
+			(velocidad_inicial + velocidad_final) * 0.5
+		)
+		var tiempo_estimado: float = distancia_segura / velocidad_media
+
+		if amortiguacion > 0.0001:
+			var termino: float = desaceleracion / amortiguacion
+			velocidad_inicial = (
+				velocidad_final + termino
+			) * exp(amortiguacion * tiempo_estimado) - termino
+		else:
+			velocidad_inicial = velocidad_final + desaceleracion * tiempo_estimado
+
+	# Respetar el límite físico configurado para evitar impulsos extremos.
+	velocidad_inicial = clampf(velocidad_inicial, velocidad_final, velocidad_maxima)
+	return velocidad_inicial * masa_balon
 
 
 ## Libera el balón al hueco mediante un impulso físico limpio (apply_central_impulse) con fricción de rodadura
