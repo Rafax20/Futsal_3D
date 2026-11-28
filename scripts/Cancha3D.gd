@@ -124,8 +124,8 @@ func _procesar_saque_fondo(pos_salida: Vector3) -> void:
 		else:
 			# Último toque de local (defensor) -> CÓRNER PARA VISITANTE
 			_emitir_anuncio("¡CÓRNER (%s)!" % siglas_vis)
-			var z_corner: float = 9.4 if pos_salida.z > 0.0 else -9.4
-			var pos_corner: Vector3 = Vector3(-19.4, 0.25, z_corner)
+			var z_corner: float = 9.55 if pos_salida.z > 0.0 else -9.55
+			var pos_corner: Vector3 = Vector3(-19.55, 0.143, z_corner)
 			if gestor:
 				gestor.iniciar_reanudacion(GestorPartido.EstadoPartido.SAQUE_ESQUINA, pos_corner, 1)
 	else:
@@ -139,8 +139,8 @@ func _procesar_saque_fondo(pos_salida: Vector3) -> void:
 		else:
 			# Último toque de visitante (defensor) -> CÓRNER PARA LOCAL
 			_emitir_anuncio("¡CÓRNER (%s)!" % siglas_loc)
-			var z_corner: float = 9.4 if pos_salida.z > 0.0 else -9.4
-			var pos_corner: Vector3 = Vector3(19.4, 0.25, z_corner)
+			var z_corner: float = 9.55 if pos_salida.z > 0.0 else -9.55
+			var pos_corner: Vector3 = Vector3(19.55, 0.143, z_corner)
 			if gestor:
 				gestor.iniciar_reanudacion(GestorPartido.EstadoPartido.SAQUE_ESQUINA, pos_corner, 0)
 

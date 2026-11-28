@@ -1827,8 +1827,12 @@ func _physics_process(delta: float) -> void:
 		else:
 			global_position.x = clampf(global_position.x, 16.50, 19.85)
 	else:
-		global_position.x = clampf(global_position.x, -20.2, 20.2)
-		global_position.z = clampf(global_position.z, -11.9, 10.5)
+		if _en_posicion_saque:
+			global_position.x = clampf(global_position.x, -21.3, 21.3)
+			global_position.z = clampf(global_position.z, -11.9, 11.5)
+		else:
+			global_position.x = clampf(global_position.x, -20.2, 20.2)
+			global_position.z = clampf(global_position.z, -11.9, 10.5)
 	
 	# Gravedad básica
 	if not is_on_floor():
@@ -2022,6 +2026,19 @@ func _esta_en_area_propia(pos: Vector3) -> bool:
 	return abs(pos.x - linea_meta_x) < 5.5 and abs(pos.z) < 3.6
 
 
+func _puede_rematar_aereo_primer_toque(balon: Balon3D) -> bool:
+	if balon == null or not is_instance_valid(balon):
+		return false
+	if posicion_tactica == "PORTERO" or not tiene_buffer_primer_toque():
+		return false
+	if _buffer_accion_primer_toque != "TIRO":
+		return false
+	if balon.esta_siendo_conducido() or balon.global_position.y > 1.82:
+		return false
+	var dist_xz: float = Vector2(global_position.x - balon.global_position.x, global_position.z - balon.global_position.z).length()
+	return dist_xz < 1.38
+
+
 ## Recoge el balón si está libre en las cercanías
 func _chequear_proximidad_balon() -> void:
 	if tiene_posesion or _en_barrida or _t_bloqueo_recaptura > 0.0:
@@ -2034,16 +2051,19 @@ func _chequear_proximidad_balon() -> void:
 		return
 	if balon.esta_fuera_de_juego:
 		return
-	if balon.global_position.y > 1.15:
+	var remate_aereo_libre: bool = _puede_rematar_aereo_primer_toque(balon)
+	if balon.global_position.y > 1.15 and not remate_aereo_libre:
 		if posicion_tactica != "PORTERO" or not _esta_en_area_propia(balon.global_position):
 			return
 	
 	# Si el balón está completamente libre, se toma con facilidad al tocarlo según control_balon
 	if not balon.esta_siendo_conducido():
-		var dist: float = global_position.distance_to(balon.global_position)
+		var dist: float = Vector2(global_position.x - balon.global_position.x, global_position.z - balon.global_position.z).length() if remate_aereo_libre else global_position.distance_to(balon.global_position)
 		var factor_ctrl: float = factor_stat(control_balon)
 		var radio_captura: float = lerpf(0.75, 1.25, factor_ctrl)
-		if balon.receptor_destino == self:
+		if remate_aereo_libre:
+			radio_captura = maxf(radio_captura * 1.18, 1.38)
+		elif balon.receptor_destino == self:
 			radio_captura = maxf(radio_captura * 1.2, 1.25)
 		elif es_controlado and balon.ultimo_toque_equipo == int(equipo):
 			radio_captura = maxf(radio_captura * 1.1, 1.15)
@@ -2071,7 +2091,9 @@ func _chequear_proximidad_balon() -> void:
 func tomar_posesion(balon: Balon3D) -> void:
 	if balon == null:
 		return
-	if balon.global_position.y > 1.15:
+	var y_balon_aereo: float = balon.global_position.y
+	var es_remate_aereo: bool = _puede_rematar_aereo_primer_toque(balon)
+	if y_balon_aereo > 1.15 and not es_remate_aereo:
 		if posicion_tactica != "PORTERO" or not _esta_en_area_propia(balon.global_position):
 			return
 	detener_carrera_espacio()
@@ -2125,6 +2147,8 @@ func tomar_posesion(balon: Balon3D) -> void:
 		elif acc_buf == "HUECO":
 			ejecutar_pase_hueco(pot_buf, sub_buf, true)
 		elif acc_buf == "TIRO":
+			if es_remate_aereo and _balon_referencia != null and is_instance_valid(_balon_referencia):
+				_balon_referencia.global_position.y = clampf(y_balon_aereo, 0.25, 1.55)
 			ejecutar_tiro(pot_buf, sub_buf, true)
 		return
 
