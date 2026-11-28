@@ -17,10 +17,10 @@ void vertex() {
 }
 
 void fragment() {
-	float coord: float = eje_franja == 0 ? (pos_local.y + 1.0005) : (pos_local.z + 1.5805);
-	float indice: float = floor(coord / max(ancho_franja, 0.01));
-	float paridad: float = mod(abs(indice), 2.0);
-	vec3 albedo_final: vec3 = mix(color_rojo.rgb, color_blanco.rgb, step(0.5, paridad));
+	float coord = eje_franja == 0 ? (pos_local.y + 1.0005) : (pos_local.z + 1.5805);
+	float indice = floor(coord / max(ancho_franja, 0.01));
+	float paridad = mod(abs(indice), 2.0);
+	vec3 albedo_final = mix(color_rojo.rgb, color_blanco.rgb, step(0.5, paridad));
 	ALBEDO = albedo_final;
 	ROUGHNESS = aspereza;
 	METALLIC = metalico;
