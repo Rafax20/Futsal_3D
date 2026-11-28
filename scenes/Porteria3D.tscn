@@ -1,220 +1,232 @@
-[gd_scene format=3 uid="uid://b6p2or8t7e5ra"]
+[gd_scene load_steps=26 format=3]
 
 [ext_resource type="Script" path="res://scripts/Porteria3D.gd" id="1_porteria3d_script"]
+[ext_resource type="Shader" path="res://shaders/porteria_franjas.gdshader" id="2_shader_franjas"]
+[ext_resource type="Shader" path="res://shaders/red_futsal.gdshader" id="3_shader_red"]
 
-[sub_resource type="PhysicsMaterial" id="PhysicsMaterial_postes"]
+[sub_resource type="PhysicsMaterial" id="PhysicsMaterial_poste"]
 friction = 0.25
 bounce = 0.8
 
 [sub_resource type="PhysicsMaterial" id="PhysicsMaterial_red"]
-friction = 0.95
-bounce = 0.05
-absorbent = true
+friction = 0.9
+bounce = 0.04
 
-[sub_resource type="CylinderShape3D" id="CylinderShape3D_poste"]
-height = 2.2
-radius = 0.04
+[sub_resource type="BoxShape3D" id="BoxShape3D_poste"]
+size = Vector3(0.08, 2, 0.08)
 
-[sub_resource type="CylinderShape3D" id="CylinderShape3D_travesano"]
-height = 3.78
-radius = 0.04
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_larguero_fondo"]
-size = Vector3(1.08, 0.08, 0.08)
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_travesano_fondo"]
-size = Vector3(0.08, 0.08, 3.78)
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_base_fondo"]
-size = Vector3(0.08, 0.08, 3.78)
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_base_lateral"]
-size = Vector3(1.08, 0.08, 0.08)
+[sub_resource type="BoxShape3D" id="BoxShape3D_travesano"]
+size = Vector3(0.08, 0.08, 3.16)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_red_fondo"]
-size = Vector3(0.3, 2.3, 3.8)
+size = Vector3(0.1, 2.12, 3.28)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_red_lateral"]
-size = Vector3(1.7, 2.3, 0.35)
+[sub_resource type="BoxShape3D" id="BoxShape3D_red_lat"]
+size = Vector3(1, 2.12, 0.1)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_red_techo"]
-size = Vector3(1.7, 0.35, 3.8)
+size = Vector3(1, 0.1, 3.28)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_goal_trigger"]
-size = Vector3(1.4, 2.1, 3.6)
+[sub_resource type="BoxShape3D" id="BoxShape3D_goal"]
+size = Vector3(0.8, 1.98, 2.98)
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_postes"]
-albedo_color = Color(0.95, 0.95, 0.95, 1)
-roughness = 0.25
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_franjas"]
+render_priority = 0
+shader = ExtResource("2_shader_franjas")
+shader_parameter/color_blanco = Color(0.95, 0.96, 0.97, 1)
+shader_parameter/color_rojo = Color(0.84, 0.12, 0.12, 1)
+shader_parameter/ancho_franja = 0.2
+shader_parameter/aspereza = 0.28
+shader_parameter/metalico = 0.12
 
-[sub_resource type="CylinderMesh" id="CylinderMesh_poste"]
-material = SubResource("StandardMaterial3D_postes")
-top_radius = 0.04
-bottom_radius = 0.04
-height = 2.2
-radial_segments = 16
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_tubo_blanco"]
+albedo_color = Color(0.94, 0.95, 0.97, 1)
+metallic = 0.15
+roughness = 0.3
 
-[sub_resource type="CylinderMesh" id="CylinderMesh_travesano"]
-material = SubResource("StandardMaterial3D_postes")
-top_radius = 0.04
-bottom_radius = 0.04
-height = 3.78
-radial_segments = 16
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_red_fondo"]
+render_priority = 1
+shader = ExtResource("3_shader_red")
+shader_parameter/color_hilo = Color(0.93, 0.95, 0.97, 0.86)
+shader_parameter/tamano_celda_m = 0.1
+shader_parameter/grosor_hilo = 0.12
+shader_parameter/ancho_panel = 3.08
+shader_parameter/alto_panel = 2.028
 
-[sub_resource type="BoxMesh" id="BoxMesh_larguero_fondo"]
-material = SubResource("StandardMaterial3D_postes")
-size = Vector3(1.08, 0.08, 0.08)
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_red_techo"]
+render_priority = 1
+shader = ExtResource("3_shader_red")
+shader_parameter/color_hilo = Color(0.93, 0.95, 0.97, 0.86)
+shader_parameter/tamano_celda_m = 0.1
+shader_parameter/grosor_hilo = 0.12
+shader_parameter/ancho_panel = 3.08
+shader_parameter/alto_panel = 0.8
 
-[sub_resource type="BoxMesh" id="BoxMesh_travesano_fondo"]
-material = SubResource("StandardMaterial3D_postes")
-size = Vector3(0.08, 0.08, 3.78)
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_red_lat"]
+render_priority = 1
+shader = ExtResource("3_shader_red")
+shader_parameter/color_hilo = Color(0.93, 0.95, 0.97, 0.86)
+shader_parameter/tamano_celda_m = 0.1
+shader_parameter/grosor_hilo = 0.12
+shader_parameter/ancho_panel = 0.84
+shader_parameter/alto_panel = 2.02
 
-[sub_resource type="BoxMesh" id="BoxMesh_base_fondo"]
-material = SubResource("StandardMaterial3D_postes")
-size = Vector3(0.08, 0.08, 3.78)
+[sub_resource type="BoxMesh" id="BoxMesh_poste"]
+material = SubResource("ShaderMaterial_franjas")
+size = Vector3(0.08, 2, 0.08)
 
-[sub_resource type="BoxMesh" id="BoxMesh_base_lateral"]
-material = SubResource("StandardMaterial3D_postes")
-size = Vector3(1.08, 0.08, 0.08)
+[sub_resource type="BoxMesh" id="BoxMesh_travesano"]
+material = SubResource("ShaderMaterial_franjas")
+size = Vector3(0.08, 0.08, 3.16)
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_red"]
-transparency = 1
-cull_mode = 2
-albedo_color = Color(0.85, 0.85, 0.85, 0.35)
-roughness = 0.8
+[sub_resource type="CylinderMesh" id="CylinderMesh_brazo_sup"]
+material = SubResource("StandardMaterial3D_tubo_blanco")
+top_radius = 0.022
+bottom_radius = 0.022
+height = 0.8
+radial_segments = 10
+rings = 1
 
-[sub_resource type="BoxMesh" id="BoxMesh_red_fondo"]
-material = SubResource("StandardMaterial3D_red")
-size = Vector3(0.02, 2.16, 3.66)
+[sub_resource type="CylinderMesh" id="CylinderMesh_brazo_inf"]
+material = SubResource("StandardMaterial3D_tubo_blanco")
+top_radius = 0.022
+bottom_radius = 0.022
+height = 0.96
+radial_segments = 10
+rings = 1
 
-[sub_resource type="BoxMesh" id="BoxMesh_red_lateral"]
-material = SubResource("StandardMaterial3D_red")
-size = Vector3(1.04, 2.16, 0.02)
+[sub_resource type="CylinderMesh" id="CylinderMesh_barra_fondo"]
+material = SubResource("StandardMaterial3D_tubo_blanco")
+top_radius = 0.022
+bottom_radius = 0.022
+height = 3.08
+radial_segments = 10
+rings = 1
 
-[sub_resource type="BoxMesh" id="BoxMesh_red_techo"]
-material = SubResource("StandardMaterial3D_red")
-size = Vector3(1.04, 0.02, 3.66)
+[sub_resource type="CylinderMesh" id="CylinderMesh_pata_post"]
+material = SubResource("StandardMaterial3D_tubo_blanco")
+top_radius = 0.022
+bottom_radius = 0.022
+height = 2.028
+radial_segments = 10
+rings = 1
+
+[sub_resource type="QuadMesh" id="QuadMesh_red_fondo"]
+material = SubResource("ShaderMaterial_red_fondo")
+size = Vector2(3.08, 2.028)
+
+[sub_resource type="QuadMesh" id="QuadMesh_red_techo"]
+material = SubResource("ShaderMaterial_red_techo")
+size = Vector2(3.08, 0.8)
+
+[sub_resource type="QuadMesh" id="QuadMesh_red_lat"]
+material = SubResource("ShaderMaterial_red_lat")
+size = Vector2(0.84, 2.02)
 
 [node name="Porteria3D" type="Node3D" groups=["porteria"]]
 script = ExtResource("1_porteria3d_script")
 
 [node name="MarcoPostes" type="StaticBody3D" parent="." groups=["marco_porteria", "postes_arco"]]
-physics_material_override = SubResource("PhysicsMaterial_postes")
+physics_material_override = SubResource("PhysicsMaterial_poste")
 
-[node name="ColPosteNorte" type="CollisionShape3D" parent="MarcoPostes"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, -1.85)
-shape = SubResource("CylinderShape3D_poste")
+[node name="ColPosteIzq" type="CollisionShape3D" parent="MarcoPostes"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, -1.54)
+shape = SubResource("BoxShape3D_poste")
 
-[node name="ColPosteSur" type="CollisionShape3D" parent="MarcoPostes"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 1.85)
-shape = SubResource("CylinderShape3D_poste")
+[node name="ColPosteDer" type="CollisionShape3D" parent="MarcoPostes"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1.54)
+shape = SubResource("BoxShape3D_poste")
 
-[node name="ColTravesaño" type="CollisionShape3D" parent="MarcoPostes"]
-transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 2.2, 0)
-shape = SubResource("CylinderShape3D_travesano")
-
-[node name="ColLargueroFondoNorte" type="CollisionShape3D" parent="MarcoPostes"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 2.2, -1.85)
-shape = SubResource("BoxShape3D_larguero_fondo")
-
-[node name="ColLargueroFondoSur" type="CollisionShape3D" parent="MarcoPostes"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 2.2, 1.85)
-shape = SubResource("BoxShape3D_larguero_fondo")
-
-[node name="ColTravesañoFondo" type="CollisionShape3D" parent="MarcoPostes"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.08, 2.2, 0)
-shape = SubResource("BoxShape3D_travesano_fondo")
-
-[node name="ColBaseFondoNorte" type="CollisionShape3D" parent="MarcoPostes"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 0.04, -1.85)
-shape = SubResource("BoxShape3D_base_lateral")
-
-[node name="ColBaseFondoSur" type="CollisionShape3D" parent="MarcoPostes"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 0.04, 1.85)
-shape = SubResource("BoxShape3D_base_lateral")
-
-[node name="ColBaseFondo" type="CollisionShape3D" parent="MarcoPostes"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.08, 0.04, 0)
-shape = SubResource("BoxShape3D_base_fondo")
+[node name="ColTravesano" type="CollisionShape3D" parent="MarcoPostes"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.04, 0)
+shape = SubResource("BoxShape3D_travesano")
 
 [node name="RedColision" type="StaticBody3D" parent="." groups=["red_porteria"]]
 physics_material_override = SubResource("PhysicsMaterial_red")
 
 [node name="ColRedFondo" type="CollisionShape3D" parent="RedColision"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.65, 1.15, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.98, 1.06, 0)
 shape = SubResource("BoxShape3D_red_fondo")
 
-[node name="ColRedLateralNorte" type="CollisionShape3D" parent="RedColision"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.85, 1.15, -2)
-shape = SubResource("BoxShape3D_red_lateral")
+[node name="ColRedLatIzq" type="CollisionShape3D" parent="RedColision"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 1.06, -1.64)
+shape = SubResource("BoxShape3D_red_lat")
 
-[node name="ColRedLateralSur" type="CollisionShape3D" parent="RedColision"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.85, 1.15, 2)
-shape = SubResource("BoxShape3D_red_lateral")
+[node name="ColRedLatDer" type="CollisionShape3D" parent="RedColision"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 1.06, 1.64)
+shape = SubResource("BoxShape3D_red_lat")
 
 [node name="ColRedTecho" type="CollisionShape3D" parent="RedColision"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.85, 2.36, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 2.13, 0)
 shape = SubResource("BoxShape3D_red_techo")
 
-[node name="GoalTrigger" type="Area3D" parent="." groups=["area_gol", "detector_gol"]]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.8, 1.1, 0)
-collision_layer = 0
-collision_mask = 1
-monitorable = false
+[node name="GoalTrigger" type="Area3D" parent="."]
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="GoalTrigger"]
-shape = SubResource("BoxShape3D_goal_trigger")
+[node name="ColGoal" type="CollisionShape3D" parent="GoalTrigger"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, 1, 0)
+shape = SubResource("BoxShape3D_goal")
 
 [node name="Visual" type="Node3D" parent="."]
 
-[node name="PosteNorte" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, -1.85)
-mesh = SubResource("CylinderMesh_poste")
+[node name="PosteIzq" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, -1.54)
+instance_shader_parameters/eje_franja = 0
+mesh = SubResource("BoxMesh_poste")
 
-[node name="PosteSur" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 1.85)
-mesh = SubResource("CylinderMesh_poste")
+[node name="PosteDer" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1.54)
+instance_shader_parameters/eje_franja = 0
+mesh = SubResource("BoxMesh_poste")
 
-[node name="Travesaño" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 2.2, 0)
-mesh = SubResource("CylinderMesh_travesano")
+[node name="Travesano" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.04, 0)
+instance_shader_parameters/eje_franja = 1
+mesh = SubResource("BoxMesh_travesano")
 
-[node name="LargueroFondoNorte" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 2.2, -1.85)
-mesh = SubResource("BoxMesh_larguero_fondo")
+[node name="BrazoSupIzq" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0.4, 2.04, -1.54)
+mesh = SubResource("CylinderMesh_brazo_sup")
 
-[node name="LargueroFondoSur" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 2.2, 1.85)
-mesh = SubResource("BoxMesh_larguero_fondo")
+[node name="BrazoSupDer" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0.4, 2.04, 1.54)
+mesh = SubResource("CylinderMesh_brazo_sup")
 
-[node name="TravesañoFondo" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.08, 2.2, 0)
-mesh = SubResource("BoxMesh_travesano_fondo")
+[node name="BrazoInfIzq" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0.52, 0.022, -1.54)
+mesh = SubResource("CylinderMesh_brazo_inf")
 
-[node name="BaseFondoNorte" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 0.04, -1.85)
-mesh = SubResource("BoxMesh_base_lateral")
+[node name="BrazoInfDer" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0.52, 0.022, 1.54)
+mesh = SubResource("CylinderMesh_brazo_inf")
 
-[node name="BaseFondoSur" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 0.04, 1.85)
-mesh = SubResource("BoxMesh_base_lateral")
+[node name="BarraSueloFondo" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 1, 0.022, 0)
+mesh = SubResource("CylinderMesh_barra_fondo")
 
-[node name="BaseFondo" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.08, 0.04, 0)
-mesh = SubResource("BoxMesh_base_fondo")
+[node name="PataPostIzq" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(0.99513, -0.09862, 0, 0.09862, 0.99513, 0, 0, 0, 1, 0.9, 1.031, -1.54)
+mesh = SubResource("CylinderMesh_pata_post")
+
+[node name="PataPostDer" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(0.99513, -0.09862, 0, 0.09862, 0.99513, 0, 0, 0, 1, 0.9, 1.031, 1.54)
+mesh = SubResource("CylinderMesh_pata_post")
 
 [node name="RedFondo" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.08, 1.1, 0)
-mesh = SubResource("BoxMesh_red_fondo")
-
-[node name="RedLateralNorte" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 1.1, -1.84)
-mesh = SubResource("BoxMesh_red_lateral")
-
-[node name="RedLateralSur" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 1.1, 1.84)
-mesh = SubResource("BoxMesh_red_lateral")
+transform = Transform3D(0, -0.09862, -0.99513, 0, 0.99513, -0.09862, 1, 0, 0, 0.9, 1.03, 0)
+cast_shadow = 0
+mesh = SubResource("QuadMesh_red_fondo")
 
 [node name="RedTecho" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.54, 2.19, 0)
-mesh = SubResource("BoxMesh_red_techo")
+transform = Transform3D(0, 1, 0, 0, 0, 1, 1, 0, 0, 0.4, 2.04, 0)
+cast_shadow = 0
+mesh = SubResource("QuadMesh_red_techo")
+
+[node name="RedLatIzq" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.46, 1.03, -1.54)
+cast_shadow = 0
+mesh = SubResource("QuadMesh_red_lat")
+
+[node name="RedLatDer" type="MeshInstance3D" parent="Visual"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.46, 1.03, 1.54)
+cast_shadow = 0
+mesh = SubResource("QuadMesh_red_lat")

@@ -1820,7 +1820,7 @@ func _physics_process(delta: float) -> void:
 	# Límite de seguridad permanente (Hard Clamp) para PORTERO en defensa del arco
 	var gk_bloqueado_con_manos: bool = (posicion_tactica == "PORTERO" and (tiene_balon_en_manos or _estado == EstadoJugador.ESTADO_PORTERO_MANOS))
 	if posicion_tactica == "PORTERO":
-		global_position.z = clampf(global_position.z, -2.10, 2.10)
+		global_position.z = clampf(global_position.z, -1.58, 1.58)
 		if equipo == Equipo.LOCAL:
 			global_position.x = clampf(global_position.x, -19.88, -14.85)
 		else:
@@ -1893,7 +1893,7 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		_chequear_contacto_fisico_falta()
 		if posicion_tactica == "PORTERO":
-			global_position.z = clampf(global_position.z, -2.10, 2.10)
+			global_position.z = clampf(global_position.z, -1.58, 1.58)
 			if equipo == Equipo.LOCAL:
 				global_position.x = clampf(global_position.x, -19.88, -14.85)
 			else:
@@ -2267,7 +2267,7 @@ func _gestionar_conduccion_y_robos(delta: float) -> void:
 			pos_manos.x = clampf(pos_manos.x, -19.80, -16.0)
 		else:
 			pos_manos.x = clampf(pos_manos.x, 16.0, 19.80)
-		pos_manos.z = clampf(pos_manos.z, -2.15, 2.15)
+		pos_manos.z = clampf(pos_manos.z, -1.75, 1.75)
 		_balon_referencia.conducir_hacia(pos_manos, delta, 99.0, self)
 	elif not _en_posicion_saque:
 		var rapidez_plana: float = Vector2(velocity.x, velocity.z).length()
@@ -2549,12 +2549,12 @@ func calcular_previsualizacion_tiro(potencia: float = 0.5, tipo_tiro: int = Tipo
 	var dir_usr: Vector3 = _obtener_direccion_apuntado_actual()
 	var z_obj: float = 0.0
 	if tipo_tiro == TipoTiro.COLOCADO:
-		z_obj = (1.58 if dir_usr.z > 0.0 else -1.58) if absf(dir_usr.z) > 0.25 else (-1.58 if global_position.z >= 0.0 else 1.58)
+		z_obj = (1.30 if dir_usr.z > 0.0 else -1.30) if absf(dir_usr.z) > 0.25 else (-1.30 if global_position.z >= 0.0 else 1.30)
 	else:
 		if dir_usr.z < -0.18:
-			z_obj = -1.48
+			z_obj = -1.22
 		elif dir_usr.z > 0.18:
-			z_obj = 1.48
+			z_obj = 1.22
 		else:
 			z_obj = clampf(global_position.z * 0.25, -1.1, 1.1)
 	var b_juego: Balon3D = _obtener_balon_juego()
@@ -2847,18 +2847,18 @@ func ejecutar_tiro(potencia: float = 0.5, tipo_tiro: int = TipoTiro.NORMAL, sin_
 	var arco_x: float = 20.0 if equipo == Equipo.LOCAL else -20.0
 	var objetivo_z: float = 0.0
 	
-	# Porterías de 3.7m de ancho (postes en ±1.85m): en Tiro Colocado buscar siempre el segundo poste (más lejano al tirador)
+	# Porterías FIFA Futsal de 3.00 m de ancho (postes en ±1.50 m): en Tiro Colocado buscar siempre el segundo poste (más lejano al tirador)
 	if tipo_tiro == TipoTiro.COLOCADO:
-		objetivo_z = -1.58 if global_position.z >= 0.0 else 1.58
+		objetivo_z = -1.30 if global_position.z >= 0.0 else 1.30
 		if abs(_direccion_deseada.z) > 0.25:
-			objetivo_z = 1.58 if _direccion_deseada.z > 0.0 else -1.58
+			objetivo_z = 1.30 if _direccion_deseada.z > 0.0 else -1.30
 	else:
 		if _direccion_deseada.z < -0.18:
-			objetivo_z = -1.48
+			objetivo_z = -1.22
 		elif _direccion_deseada.z > 0.18:
-			objetivo_z = 1.48
+			objetivo_z = 1.22
 		else:
-			objetivo_z = -1.12 if randf() > 0.5 else 1.12
+			objetivo_z = -0.88 if randf() > 0.5 else 0.88
 	
 	var presion: float = calcular_presion_rival()
 	var factor_fin: float = factor_stat(finalizacion)
@@ -2871,7 +2871,7 @@ func ejecutar_tiro(potencia: float = 0.5, tipo_tiro: int = TipoTiro.NORMAL, sin_
 	elif tipo_tiro == TipoTiro.IMPRESIONANTE:
 		error_dispersion *= 0.55
 	
-	var z_colocado: float = clampf(objetivo_z + randf_range(-error_dispersion, error_dispersion), -1.72, 1.72)
+	var z_colocado: float = clampf(objetivo_z + randf_range(-error_dispersion, error_dispersion), -1.43, 1.43)
 	var pos_origen_tiro: Vector3 = _balon_referencia.global_position
 	
 	_en_posicion_saque = false
@@ -2904,7 +2904,7 @@ func ejecutar_tiro(potencia: float = 0.5, tipo_tiro: int = TipoTiro.NORMAL, sin_
 		# 1. Vector inicial dirigido hacia el poste opuesto con ligera apertura inicial.
 		# 2. Fuerza lateral moderada con decaimiento exponencial (F_magnus * e^(-lambda * t)) que cierra al poste sin girar en círculos.
 		var signo_curva: float = 1.0 if z_colocado >= 0.0 else -1.0
-		var z_apertura: float = z_colocado - signo_curva * 0.68
+		var z_apertura: float = z_colocado - signo_curva * 0.48
 		var elevacion_colocado: float = lerpf(0.32, 1.05, clampf(potencia, 0.0, 0.90))
 		var destino_poste_lejano: Vector3 = Vector3(arco_x, elevacion_colocado, z_apertura)
 		var dir_tiro: Vector3 = (destino_poste_lejano - pos_origen_tiro).normalized()
@@ -4271,7 +4271,7 @@ func ejecutar_estirada_penal(dir_z_mundo: float, nivel_altura: int, potencia_alc
 	var signo_z: float = signf(dir_z_mundo)
 	var f_ach: float = factor_stat(gk_alcance_achique)
 	var alcance_z: float = clampf(potencia_alcance, 0.45, 1.0) * lerpf(1.24, 1.50, f_ach)
-	_target_z_dive = clampf(global_position.z + signo_z * alcance_z, -1.58, 1.58)
+	_target_z_dive = clampf(global_position.z + signo_z * alcance_z, -1.32, 1.32)
 	_lado_dive = signo_z
 	_velocidad_dive_actual = lerpf(5.5, 7.3, f_ach) * clampf(potencia_alcance, 0.65, 1.0)
 	_tiempo_dive_activo = 0.34
@@ -4369,7 +4369,7 @@ func _reaccionar_a_disparo_inmediato(pos_origen: Vector3, vel_disparo: Vector3) 
 	var z_inter: float = pos_origen.z + vel_disparo.z * t_inter
 	var y_inter: float = pos_origen.y + vel_disparo.y * t_inter - 0.5 * 9.8 * t_inter * t_inter
 	
-	var z_bloqueo: float = clampf(z_inter, -1.75, 1.75)
+	var z_bloqueo: float = clampf(z_inter, -1.42, 1.42)
 	_target_z_dive = z_bloqueo
 	var diff_z: float = z_bloqueo - global_position.z
 	var dir_lat: float = signf(diff_z) if absf(diff_z) > 0.08 else 0.0
@@ -4993,7 +4993,7 @@ func _aplicar_movimiento(delta: float) -> void:
 		if pose_arquero_actual in [PoseArquero.CAIDA_LATERAL, PoseArquero.DESPLIEGUE_L, PoseArquero.LA_CRUZ, PoseArquero.INCORPORACION_SUELO]:
 			velocity.z = move_toward(velocity.z, 0.0, 14.0 * delta)
 			velocity.x = move_toward(velocity.x, 0.0, 14.0 * delta)
-			global_position.z = clampf(global_position.z, -1.85, 1.85)
+			global_position.z = clampf(global_position.z, -1.48, 1.48)
 		else:
 			velocity = Vector3.ZERO
 		return
@@ -5037,9 +5037,9 @@ func _aplicar_movimiento(delta: float) -> void:
 		_tiempo_dive_activo -= delta
 		vel_max_efectiva = maxf(vel_max_efectiva, _velocidad_dive_actual)
 		
-		# Cancelar estirada al alcanzar target_z, rebasar 1.85m o si el balón rebotó/pasó
+		# Cancelar estirada al alcanzar target_z, rebasar 1.48m o si el balón rebotó/pasó
 		var paso_target: bool = (_lado_dive > 0.0 and global_position.z >= _target_z_dive) or (_lado_dive < 0.0 and global_position.z <= _target_z_dive)
-		var excedio_limite: bool = absf(global_position.z) >= 1.85
+		var excedio_limite: bool = absf(global_position.z) >= 1.48
 		var balon_paso_o_reboto: bool = false
 		var b_chk: Balon3D = _obtener_balon_juego()
 		if b_chk != null and is_instance_valid(b_chk):
@@ -5055,7 +5055,7 @@ func _aplicar_movimiento(delta: float) -> void:
 		if paso_target or excedio_limite or balon_paso_o_reboto:
 			if pose_arquero_actual in [PoseArquero.CAIDA_LATERAL, PoseArquero.DESPLIEGUE_L, PoseArquero.LA_CRUZ, PoseArquero.INCORPORACION_SUELO]:
 				velocity.z = move_toward(velocity.z, 0.0, 14.0 * delta)
-				global_position.z = clampf(global_position.z, -1.85, 1.85)
+				global_position.z = clampf(global_position.z, -1.48, 1.48)
 			else:
 				velocity.z = 0.0
 			_velocidad_dive_actual = 0.0
@@ -5066,11 +5066,11 @@ func _aplicar_movimiento(delta: float) -> void:
 	if posicion_tactica == "PORTERO" and _tiempo_dive_activo > 0.0:
 		vel_horizontal.z = lerpf(vel_horizontal.z, _velocidad_dive_actual * _lado_dive, clampf(18.0 * delta, 0.0, 1.0))
 		vel_horizontal.x = vel_horizontal.x * 0.35
-		if absf(global_position.z) >= 1.85 or (_lado_dive > 0.0 and global_position.z >= _target_z_dive) or (_lado_dive < 0.0 and global_position.z <= _target_z_dive):
+		if absf(global_position.z) >= 1.48 or (_lado_dive > 0.0 and global_position.z >= _target_z_dive) or (_lado_dive < 0.0 and global_position.z <= _target_z_dive):
 			if pose_arquero_actual in [PoseArquero.CAIDA_LATERAL, PoseArquero.DESPLIEGUE_L, PoseArquero.LA_CRUZ, PoseArquero.INCORPORACION_SUELO]:
 				vel_horizontal.z = move_toward(vel_horizontal.z, 0.0, 14.0 * delta)
 				velocity.z = move_toward(velocity.z, 0.0, 14.0 * delta)
-				global_position.z = clampf(global_position.z, -1.85, 1.85)
+				global_position.z = clampf(global_position.z, -1.48, 1.48)
 			else:
 				vel_horizontal.z = 0.0
 				velocity.z = 0.0

@@ -449,7 +449,7 @@ func _physics_process(delta: float) -> void:
 		if estado == EstadoPartido.EN_JUEGO and _balon and not _balon.esta_fuera_de_juego:
 			var pos_b: Vector3 = _balon.global_position
 			if absf(pos_b.x) >= 20.05:
-				var dentro_marco: bool = (absf(pos_b.z) <= 1.52 and pos_b.y <= 2.02 and pos_b.y >= -0.05)
+				var dentro_marco: bool = Porteria3D.esta_dentro_marco_gol(pos_b.y, pos_b.z)
 				if not dentro_marco:
 					_balon.esta_fuera_de_juego = true
 					_procesar_balon_fuera_linea_fondo(pos_b)

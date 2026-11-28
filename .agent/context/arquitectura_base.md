@@ -37,7 +37,7 @@ Este documento resume las constantes espaciales, físicas, de renderizado y de c
   - **Eje Z (Anchura / Línea de meta):** de `-10.0 m` (banda superior) a `+10.0 m` (banda inferior).
 - **Porterías:**
   - Situadas en `X = -20.0 m` (Local) y `X = +20.0 m` (Visitante).
-  - Marco interior reglamentario aproximado: anchura `|Z| <= 1.80 m` (3.0 m oficiales con tolerancia de colisión) y altura hasta `Y <= 2.12 m`.
+  - Marco interior reglamentario FIFA Futsal: anchura exacta `3.00 m` (`|Z| <= 1.50 m`, tolerancia `<= 1.52 m`) y altura `2.00 m` (`Y <= 2.00 m`, tolerancia `<= 2.02 m`), con postes cuadrados `8×8 cm`.
 - **Áreas y distancias reglamentarias:**
   - Área penal a `6.0 m` de cada línea de meta (`|X| >= 14.0 m`).
   - Distancia reglamentaria de barrera en tiros libres: `5.0 m` (`distancia_barrera = 5.0`).

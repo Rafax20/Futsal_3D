@@ -1550,9 +1550,9 @@ func _evaluar_balistica_swipe_tl(delta_vec: Vector2, pot_raw: float, comba_raw: 
 	var dir_cam_tl: Vector3 = camara.obtener_direccion_apuntado_tl() if camara != null else _base_forward_tl
 	var z_apuntado_cam: float = pos_b.z
 	if dir_cam_tl.x > 0.15:
-		z_apuntado_cam = clampf(pos_b.z + dir_cam_tl.z * (delta_x / dir_cam_tl.x), -2.8, 2.8)
-	var target_z_final: float = clampf(z_apuntado_cam + desvio_x_norm * 1.45, -2.55, 2.55)
-	var target_y: float = clampf(lerpf(0.18, 1.90, altura_norm), 0.16, 1.94)
+		z_apuntado_cam = clampf(pos_b.z + dir_cam_tl.z * (delta_x / dir_cam_tl.x), -2.35, 2.35)
+	var target_z_final: float = clampf(z_apuntado_cam + desvio_x_norm * 1.25, -2.15, 2.15)
+	var target_y: float = clampf(lerpf(0.18, 1.86, altura_norm), 0.16, 1.90)
 
 	var peso_arco_alto: float = smoothstep(0.40, 0.88, altura_norm)
 	var rapidez_raso: float = lerpf(18.5, 24.8, pot_norm * 0.65 + f_pot * 0.35)
@@ -2390,7 +2390,7 @@ func _procesar_live_play(delta: float) -> void:
 
 	# Condiciones terminales 2: el balón sale por línea de banda o de fondo
 	if absf(pos_b.x) >= 20.05:
-		var dentro_marco: bool = (absf(pos_b.z) <= 1.52 and pos_b.y <= 2.02 and pos_b.y >= -0.05)
+		var dentro_marco: bool = Porteria3D.esta_dentro_marco_gol(pos_b.y, pos_b.z)
 		if not dentro_marco:
 			balon.esta_fuera_de_juego = true
 			_iniciar_ciclo_fin_jugada("¡FUERA! SAQUE DE PUERTA")
