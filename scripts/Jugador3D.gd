@@ -4503,6 +4503,7 @@ func _obtener_ancla_zonal_rol(pos_balon: Vector3, es_equipo_local: bool, en_ataq
 	var x_base_def: float = -11.5 if es_equipo_local else 11.5
 	
 	if en_ataque:
+		var t_ciclo: float = sin(float(Time.get_ticks_msec()) * 0.00115 + float(dorsal))
 		match posicion_tactica:
 			"CIERRE":
 				# 1 Cierre: equilibrio táctico detrás de la línea del balón ofreciendo pase de seguridad
@@ -4510,45 +4511,55 @@ func _obtener_ancla_zonal_rol(pos_balon: Vector3, es_equipo_local: bool, en_ataq
 				var z_cie: float = clampf(pos_balon.z * 0.30, -3.2, 3.2)
 				return Vector3(x_cie, 0.0, z_cie)
 			"ALA_IZQ":
-				# Ala Izquierda: amplitud o corte diagonal al segundo palo cuando el balón carga la banda opuesta
+				# Ala Izquierda: amplitud o desmarque cíclico al segundo palo con reciclaje hacia 11 m
 				if pos_balon.z > 2.2 and (pos_balon.x * dir_ataque) > -2.5:
-					var x_ai_sp: float = clampf(pos_balon.x + dir_ataque * 6.2, -17.2, 17.2)
-					return Vector3(x_ai_sp, 0.0, -2.85)
+					var x_ai_sp: float = clampf(16.8 * dir_ataque if t_ciclo > -0.15 else 11.2 * dir_ataque, -17.2, 17.2)
+					return Vector3(x_ai_sp, 0.0, -2.85 if t_ciclo > -0.15 else -5.4)
 				var x_ai: float = clampf(pos_balon.x + dir_ataque * 3.8, -15.5, 15.8)
 				var z_ai: float = -6.5 if abs(pos_balon.x) < 11.5 else -4.8
 				return Vector3(x_ai, 0.0, z_ai)
 			"ALA_DER":
-				# Ala Derecha: amplitud o corte diagonal al segundo palo cuando el balón carga la banda opuesta
+				# Ala Derecha: amplitud o desmarque cíclico al segundo palo con reciclaje hacia 11 m
 				if pos_balon.z < -2.2 and (pos_balon.x * dir_ataque) > -2.5:
-					var x_ad_sp: float = clampf(pos_balon.x + dir_ataque * 6.2, -17.2, 17.2)
-					return Vector3(x_ad_sp, 0.0, 2.85)
+					var x_ad_sp: float = clampf(16.8 * dir_ataque if t_ciclo > -0.15 else 11.2 * dir_ataque, -17.2, 17.2)
+					return Vector3(x_ad_sp, 0.0, 2.85 if t_ciclo > -0.15 else 5.4)
 				var x_ad: float = clampf(pos_balon.x + dir_ataque * 3.8, -15.5, 15.8)
 				var z_ad: float = 6.5 if abs(pos_balon.x) < 11.5 else 4.8
 				return Vector3(x_ad, 0.0, z_ad)
 			"PIVOT":
-				# 1 Pívot: referencia ofensiva profunda entre central y segundo palo
+				# 1 Pívot: referencia ofensiva profunda con movilidad lateral y ataque temporal al segundo palo
 				var x_piv: float = clampf(pos_balon.x + dir_ataque * 7.2, -16.2, 16.2)
+				if t_ciclo > 0.35 and (pos_balon.x * dir_ataque) > 0.0:
+					x_piv = clampf(16.8 * dir_ataque, -17.2, 17.2)
 				var z_piv: float = clampf(-pos_balon.z * 0.45, -3.6, 3.6)
 				return Vector3(x_piv, 0.0, z_piv)
 	else:
-		# Anclas defensivas zonales 1-2-1 para proteger carriles sin amontonarse
+		# Bloque defensivo compacto (7.5-9.0m) con cierre hacia el centro del lado débil
 		var despl_x: float = clampf(pos_balon.x * 0.38, -5.5, 5.5)
 		match posicion_tactica:
 			"CIERRE":
 				var x_c_def: float = clampf(x_base_def + despl_x - dir_ataque * 2.2, -16.2, 16.2)
-				var z_c_def: float = clampf(pos_balon.z * 0.35, -3.2, 3.2)
+				var z_c_def: float = clampf(pos_balon.z * 0.35, -2.8, 2.8)
 				return Vector3(x_c_def, 0.0, z_c_def)
 			"ALA_IZQ":
 				var x_ai_def: float = clampf(x_base_def + despl_x + dir_ataque * 2.0, -14.5, 14.5)
-				var z_ai_def: float = clampf(-5.0 + minf(0.0, pos_balon.z * 0.25), -7.4, -2.6)
+				var z_ai_def: float
+				if pos_balon.z > 2.8:
+					z_ai_def = clampf(-1.4 + pos_balon.z * 0.15, -2.8, 0.8)
+				else:
+					z_ai_def = clampf(-4.3 + minf(0.0, pos_balon.z * 0.22), -5.6, -2.0)
 				return Vector3(x_ai_def, 0.0, z_ai_def)
 			"ALA_DER":
 				var x_ad_def: float = clampf(x_base_def + despl_x + dir_ataque * 2.0, -14.5, 14.5)
-				var z_ad_def: float = clampf(5.0 + maxf(0.0, pos_balon.z * 0.25), 2.6, 7.4)
+				var z_ad_def: float
+				if pos_balon.z < -2.8:
+					z_ad_def = clampf(1.4 + pos_balon.z * 0.15, -0.8, 2.8)
+				else:
+					z_ad_def = clampf(4.3 + maxf(0.0, pos_balon.z * 0.22), 2.0, 5.6)
 				return Vector3(x_ad_def, 0.0, z_ad_def)
 			"PIVOT":
 				var x_p_def: float = clampf(pos_balon.x - dir_ataque * 2.5, -8.5, 8.5)
-				var z_p_def: float = clampf(pos_balon.z * 0.25, -3.0, 3.0)
+				var z_p_def: float = clampf(pos_balon.z * 0.25, -2.8, 2.8)
 				return Vector3(x_p_def, 0.0, z_p_def)
 	
 	return _posicion_tactica_inicial
@@ -4637,7 +4648,44 @@ func _calcular_posicion_desmarque_ofensivo(pos_balon: Vector3, es_equipo_local: 
 						pos_objetivo.z = clampf(pos_objetivo.z + perp_out, -8.6, 8.6)
 						break
 	else:
-		# Desmarque activo en juego abierto: desplazarse fuera de la marca del defensor más cercano
+		# Apoyo bajo presión (triángulos 4.6-6.5m) + apertura anti-sombra de pase + separación de marca
+		var grupo_propio_dm: String = "equipo_local" if es_equipo_local else "equipo_visitante"
+		var portador_eq: Jugador3D = null
+		for n_p: Node in get_tree().get_nodes_in_group(grupo_propio_dm):
+			var comp_p: Jugador3D = n_p as Jugador3D
+			if comp_p != null and is_instance_valid(comp_p) and comp_p.tiene_posesion:
+				portador_eq = comp_p
+				break
+		if portador_eq != null and portador_eq != self and portador_eq.calcular_presion_rival() > 0.45:
+			if posicion_tactica in ["ALA_IZQ", "ALA_DER"]:
+				var mismo_lado: bool = (signf(pos_objetivo.z) == signf(pos_balon.z)) or absf(pos_balon.z) < 2.2
+				if mismo_lado:
+					var dir_atq_dm: float = 1.0 if es_equipo_local else -1.0
+					var signo_lat_apoyo: float = -signf(pos_balon.z) if absf(pos_balon.z) >= 1.8 else (-1.0 if posicion_tactica == "ALA_IZQ" else 1.0)
+					var apoyo_cerca: Vector3 = pos_balon + Vector3(-dir_atq_dm * 1.2, 0.0, signo_lat_apoyo * 4.8)
+					apoyo_cerca.x = clampf(apoyo_cerca.x, -17.0, 17.0)
+					apoyo_cerca.z = clampf(apoyo_cerca.z, -8.5, 8.5)
+					pos_objetivo = pos_objetivo.lerp(apoyo_cerca, 0.65)
+
+		# Evitar esconderse detrás de un rival en la línea de pase
+		var dir_linea_d: Vector3 = pos_objetivo - pos_balon
+		dir_linea_d.y = 0.0
+		var dist_linea_d: float = dir_linea_d.length()
+		if dist_linea_d > 0.6:
+			var u_linea_d: Vector3 = dir_linea_d / dist_linea_d
+			for n_b: Node in rivales:
+				var def_b: Jugador3D = n_b as Jugador3D
+				if def_b != null and def_b.posicion_tactica != "PORTERO":
+					var v_b: Vector3 = def_b.global_position - pos_balon
+					v_b.y = 0.0
+					var proy_b: float = v_b.dot(u_linea_d)
+					if proy_b > 0.4 and proy_b < dist_linea_d:
+						var dist_perp_b: float = (def_b.global_position - (pos_balon + u_linea_d * proy_b)).length()
+						if dist_perp_b < 1.25:
+							var emp_z: float = 1.95 if pos_objetivo.z >= def_b.global_position.z else -1.95
+							pos_objetivo.z = clampf(pos_objetivo.z + emp_z, -8.6, 8.6)
+							break
+
 		var offset_desmarque: Vector3 = Vector3.ZERO
 		for n: Node in rivales:
 			var def_rival: Jugador3D = n as Jugador3D
@@ -4794,16 +4842,15 @@ func _calcular_posicion_marcaje_defensivo(pos_balon: Vector3, es_equipo_local: b
 	if atacante_asignado != null:
 		var pos_atq: Vector3 = atacante_asignado.global_position
 		var dir_arco: Vector3 = (arco_propio - pos_atq).normalized()
-		var dir_balon: Vector3 = (pos_balon - pos_atq).normalized()
-		var pos_linea_pase: Vector3 = pos_atq + (dir_arco * 1.65 + dir_balon * 0.65)
-		# Ponderar 55% ancla zonal 1-2-1 y 45% corte de línea de pase para evitar ser arrastrados al mismo punto
-		pos_objetivo = ancla_zonal.lerp(pos_linea_pase, 0.45)
+		# Sombra de Pase: sombrear carril de pase (52%) protegiendo lado interior hacia arco
+		var sombra_pase: Vector3 = pos_balon.lerp(pos_atq, 0.52) + dir_arco * 0.85
+		pos_objetivo = ancla_zonal.lerp(sombra_pase, 0.52)
 	
 	return _aplicar_dispersion_companeros(pos_objetivo)
 
 
 ## Defensa táctica 1-2-1 del equipo visitante:
-## SOLO el jugador más cercano al balón presiona directamente; los otros 3 mantienen coberturas zonales y líneas de pase (>= 2.5m)
+## Permuta automática ante jugador superado, jockey interior y entrada paciente según distancia al arco
 func _comportamiento_defensa_rival(_delta: float, pos_balon: Vector3, balon: Balon3D) -> void:
 	if _t_desmarque_ofensivo > 0.0:
 		_t_desmarque_ofensivo = 0.0
@@ -4816,6 +4863,8 @@ func _comportamiento_defensa_rival(_delta: float, pos_balon: Vector3, balon: Bal
 		var jug: Jugador3D = nodo as Jugador3D
 		if jug and jug.posicion_tactica != "PORTERO":
 			var d: float = jug.global_position.distance_to(pos_balon)
+			if (jug.global_position.x - pos_balon.x) < -0.55:
+				d += 3.2
 			if d < min_dist:
 				min_dist = d
 				mas_cercano = jug
@@ -4832,10 +4881,12 @@ func _comportamiento_defensa_rival(_delta: float, pos_balon: Vector3, balon: Bal
 		else:
 			_estado_ia = EstadoIA.COBERTURA
 			var pos_marca_libre: Vector3 = _calcular_posicion_marcaje_defensivo(pos_balon, false)
+			if (global_position.x - pos_balon.x) < -0.55:
+				pos_marca_libre.z *= 0.55
 			var delta_l: Vector3 = pos_marca_libre - global_position
 			delta_l.y = 0.0
 			_direccion_deseada = delta_l.normalized() if delta_l.length() > 0.45 else Vector3.ZERO
-			sprint_activo = delta_l.length() > 3.0
+			sprint_activo = delta_l.length() > 3.0 or ((global_position.x - pos_balon.x) < -0.55)
 			return
 	
 	# CASO B: El equipo local conduce el balón -> si el portador está en saque reglamentario, mantener distancia y zona
@@ -4863,6 +4914,8 @@ func _comportamiento_defensa_rival(_delta: float, pos_balon: Vector3, balon: Bal
 			dist_objetivo = 1.35
 		var T: Vector3 = P + dir_GP * dist_objetivo
 		T.z = lerpf(T.z, T.z * 0.84, 0.5)
+		if absf(P.z) > 1.2:
+			T.z = clampf(T.z - signf(P.z) * 0.45, -8.8, 8.8)
 		
 		var hacia_T: Vector3 = T - global_position
 		hacia_T.y = 0.0
@@ -4885,21 +4938,22 @@ func _comportamiento_defensa_rival(_delta: float, pos_balon: Vector3, balon: Bal
 		
 		sprint_activo = (dist_self_T > 1.8)
 		
-		if dist_self_P < 1.25 and _cooldown_intento_robo <= 0.0:
+		if dist_self_P < 1.08 and _cooldown_intento_robo <= 0.0 and (portador_frenado or dist_arco_def < 9.5 or absf(P.z) > 7.8):
 			if portador and portador.equipo == Equipo.LOCAL:
 				_intentar_robo(portador, balon)
 	else:
 		_estado_ia = EstadoIA.COBERTURA
 		var pos_objetivo: Vector3 = _calcular_posicion_marcaje_defensivo(pos_balon, false)
+		if (global_position.x - pos_balon.x) < -0.55:
+			pos_objetivo.z *= 0.55
 		var delta_pos: Vector3 = pos_objetivo - global_position
 		delta_pos.y = 0.0
 		_direccion_deseada = delta_pos.normalized() if delta_pos.length() > 0.45 else Vector3.ZERO
-		sprint_activo = delta_pos.length() > 2.8
+		sprint_activo = delta_pos.length() > 2.8 or ((global_position.x - pos_balon.x) < -0.55)
 
 
 ## Defensa táctica 1-2-1 de compañeros del equipo local:
-## Evita el "Efecto Enjambre": si el jugador controlado ya es el más cercano o ningún compañero tiene orden de presión,
-## los compañeros IA mantienen sus anclas zonales (Cierre, Alas, Pívot) con dispersión mínima de 2.5m.
+## Permuta automática ante jugador superado y recuperación por embudo central.
 func _comportamiento_defensa_local(_delta: float, pos_balon: Vector3, balon: Balon3D) -> void:
 	if _t_desmarque_ofensivo > 0.0:
 		_t_desmarque_ofensivo = 0.0
@@ -4921,6 +4975,8 @@ func _comportamiento_defensa_local(_delta: float, pos_balon: Vector3, balon: Bal
 		var j_loc: Jugador3D = n as Jugador3D
 		if j_loc and j_loc.posicion_tactica != "PORTERO":
 			var d: float = j_loc.global_position.distance_to(pos_balon)
+			if (j_loc.global_position.x - pos_balon.x) * -1.0 < -0.55:
+				d += 3.2
 			if d < min_d_abs:
 				min_d_abs = d
 				absoluto_mas_cercano = j_loc
@@ -4944,10 +5000,12 @@ func _comportamiento_defensa_local(_delta: float, pos_balon: Vector3, balon: Bal
 	else:
 		_estado_ia = EstadoIA.COBERTURA
 		var pos_marca: Vector3 = _calcular_posicion_marcaje_defensivo(pos_balon, true)
+		if (global_position.x - pos_balon.x) * -1.0 < -0.55:
+			pos_marca.z *= 0.55
 		var delta_pos: Vector3 = pos_marca - global_position
 		delta_pos.y = 0.0
 		_direccion_deseada = delta_pos.normalized() if delta_pos.length() > 0.45 else Vector3.ZERO
-		sprint_activo = delta_pos.length() > 2.8
+		sprint_activo = delta_pos.length() > 2.8 or ((global_position.x - pos_balon.x) * -1.0 < -0.55)
 
 
 func _obtener_balon_juego() -> Balon3D:

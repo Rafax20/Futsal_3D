@@ -2456,19 +2456,26 @@ func _configurar_posicionamiento_corner(equipo_sacador: int, pos_corner: Vector3
 
 	var slots_ataque: Array[Vector3] = []
 	if _corner_corto_activo:
-		slots_ataque.append(Vector3(signo_x * 16.8, 0.0, signo_z * 7.2))
+		slots_ataque.append(Vector3(signo_x * 16.9, 0.0, signo_z * 7.3))
+	elif _rutina_corner_actual == RutinaCorner.VOLEA_EXTERIOR:
+		slots_ataque.append(Vector3(signo_x * 17.8, 0.0, signo_z * 1.35))
+	elif _rutina_corner_actual == RutinaCorner.BLOQUEO_PRIMER_PALO:
+		slots_ataque.append(Vector3(signo_x * 17.8, 0.0, signo_z * 0.85))
 	else:
-		slots_ataque.append(Vector3(signo_x * 18.0, 0.0, signo_z * 1.45))
+		slots_ataque.append(Vector3(signo_x * 17.8, 0.0, signo_z * 1.50))
 
 	if _rutina_corner_actual == RutinaCorner.VOLEA_EXTERIOR:
-		slots_ataque.append(Vector3(signo_x * 16.4, 0.0, -signo_z * 1.65))
-		slots_ataque.append(Vector3(signo_x * 12.4, 0.0, signo_z * 1.35))
+		slots_ataque.append(Vector3(signo_x * 12.2, 0.0, signo_z * 1.15))
+		slots_ataque.append(Vector3(signo_x * 16.6, 0.0, -signo_z * 1.45))
+		slots_ataque.append(Vector3(signo_x * 5.5, 0.0, 0.0))
 	elif _rutina_corner_actual == RutinaCorner.BLOQUEO_PRIMER_PALO:
-		slots_ataque.append(Vector3(signo_x * 17.9, 0.0, signo_z * 0.45))
-		slots_ataque.append(Vector3(signo_x * 13.6, 0.0, -signo_z * 0.90))
+		slots_ataque.append(Vector3(signo_x * 14.2, 0.0, -signo_z * 0.45))
+		slots_ataque.append(Vector3(signo_x * 17.4, 0.0, -signo_z * 2.15))
+		slots_ataque.append(Vector3(signo_x * 5.5, 0.0, 0.0))
 	else:
-		slots_ataque.append(Vector3(signo_x * 17.6, 0.0, -signo_z * 2.65))
-		slots_ataque.append(Vector3(signo_x * 13.6, 0.0, -signo_z * 0.90))
+		slots_ataque.append(Vector3(signo_x * 17.6, 0.0, -signo_z * 2.45))
+		slots_ataque.append(Vector3(signo_x * 13.4, 0.0, -signo_z * 0.75))
+		slots_ataque.append(Vector3(signo_x * 5.5, 0.0, 0.0))
 
 	var grupo_atac: String = "equipo_local" if equipo_sacador == 0 else "equipo_visitante"
 	var idx_at: int = 0
@@ -2493,9 +2500,9 @@ func _configurar_posicionamiento_corner(equipo_sacador: int, pos_corner: Vector3
 	pos_corte_5m.z = clampf(pos_corte_5m.z, -9.4, 9.4)
 	var slots_defensa: Array[Vector3] = [
 		pos_corte_5m,
-		Vector3(signo_x * 18.45, 0.0, signo_z * 1.75),
-		Vector3(signo_x * 15.6, 0.0, 0.0),
-		Vector3(signo_x * 16.8, 0.0, -signo_z * 2.2)
+		Vector3(signo_x * 15.8, 0.0, 0.0),
+		Vector3(signo_x * 17.6, 0.0, -signo_z * 1.65),
+		Vector3(signo_x * 13.5, 0.0, signo_z * 1.45)
 	]
 	var grupo_def: String = "equipo_visitante" if equipo_sacador == 0 else "equipo_local"
 	var idx_def: int = 0

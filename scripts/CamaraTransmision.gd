@@ -141,11 +141,8 @@ func _on_estado_partido_cambiado(nuevo_estado: GestorPartido.EstadoPartido) -> v
 			# Si saca la CPU / Visitante, NUNCA activar cámara trasera de tiro libre
 			regresar_a_broadcast(0.5)
 	elif nuevo_estado == GestorPartido.EstadoPartido.SAQUE_ESQUINA:
-		var eq_sacador_c: int = _gestor_partido.obtener_equipo_sacador() if _gestor_partido else -1
-		if eq_sacador_c == 0:
-			activar_camara_corner(_gestor_partido.obtener_pos_saque(), 1.0, false)
-		else:
-			regresar_a_broadcast(0.5)
+		# Estilo Volta FC 26: mantener cámara cenital/broadcast para visualizar pizarra, diana y desmarques
+		regresar_a_broadcast(0.45)
 	elif nuevo_estado == GestorPartido.EstadoPartido.TIRO_PENAL:
 		var eq_sac_p: int = _gestor_partido.obtener_equipo_sacador() if _gestor_partido else 0
 		var pos_arco_p: Vector3 = Vector3(20.0 if eq_sac_p == 0 else -20.0, 0.0, 0.0)
