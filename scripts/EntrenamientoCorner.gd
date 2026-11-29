@@ -66,8 +66,10 @@ var estado_actual: int = EstadoCorner.CORNER_SETUP
 var _lado_actual: int = LadoCorner.IZQUIERDA_NORTE
 var _rutina_actual: int = RutinaCorner.SEGUNDO_PALO
 var _corner_corto_activo: bool = false
-var _vista_tactica_alterna: bool = false
+var _vista_tactica_alterna: bool = true
 var _indice_lanzador: int = 2 # Local_AlaIzq (#10) por defecto
+var _pos_diana_volta: Vector3 = Vector3(14.6, 0.04, 0.0)
+var _mostrar_diana_volta: bool = true
 
 var _locales: Array[Jugador3D] = []
 var _defensores: Array[Jugador3D] = []
@@ -227,11 +229,12 @@ func _actualizar_textos_botones_ui() -> void:
 	if btn_corner_corto:
 		btn_corner_corto.text = "👟 CÓRNER LARGO" if _corner_corto_activo else "👟 CÓRNER CORTO"
 	if btn_cambiar_vista:
-		btn_cambiar_vista.text = "🎥 VISTA CÓRNER" if _vista_tactica_alterna else "🎥 VISTA TÁCTICA"
+		btn_cambiar_vista.text = "🎯 DIANA PISO: ON" if _mostrar_diana_volta else "🎯 DIANA PISO: OFF"
 
 
 func _iniciar_setup_corner(inmediato: bool = false) -> void:
 	estado_actual = EstadoCorner.CORNER_SETUP
+	_vista_tactica_alterna = true
 	_disparo_realizado = false
 	_en_pausa_post_swipe = false
 	_tiempo_pausa_post_swipe = 0.0
@@ -248,6 +251,7 @@ func _iniciar_setup_corner(inmediato: bool = false) -> void:
 	_t_cooldown_golpeo = 0.0
 	_ultimo_mensaje_atajada = ""
 	_factor_altura_base_corner = 0.62
+	_pos_diana_volta = Vector3(14.8, 0.04, 0.0)
 	_pan_touch_id = -1
 	_capturando_swipe = false
 	_swipe_puntos.clear()
@@ -312,7 +316,7 @@ func _iniciar_setup_corner(inmediato: bool = false) -> void:
 		btn_cambiar_lado.visible = true
 	if banner_resultado:
 		banner_resultado.visible = false
-	_aplicar_modo_vista(_vista_tactica_alterna, inmediato)
+	_aplicar_modo_vista(true, inmediato)
 	_actualizar_textos_botones_ui()
 
 
@@ -323,19 +327,26 @@ func _posicionar_formacion_corner(pos_corner: Vector3, dir_base: Vector3, ejecut
 
 	var slots_ataque: Array[Vector3] = []
 	if _corner_corto_activo:
-		slots_ataque.append(Vector3(16.8, 0.0, signo_z * 7.2))
+		slots_ataque.append(Vector3(16.9, 0.0, signo_z * 7.3))
+	elif _rutina_actual == RutinaCorner.VOLEA_EXTERIOR:
+		slots_ataque.append(Vector3(17.8, 0.0, signo_z * 1.35))
+	elif _rutina_actual == RutinaCorner.BLOQUEO_PRIMER_PALO:
+		slots_ataque.append(Vector3(17.8, 0.0, signo_z * 0.85))
 	else:
-		slots_ataque.append(Vector3(17.9, 0.0, signo_z * 1.45))
+		slots_ataque.append(Vector3(17.8, 0.0, signo_z * 1.50))
 
 	if _rutina_actual == RutinaCorner.VOLEA_EXTERIOR:
-		slots_ataque.append(Vector3(16.2, 0.0, -signo_z * 1.65))
-		slots_ataque.append(Vector3(12.2, 0.0, signo_z * 1.35))
+		slots_ataque.append(Vector3(12.2, 0.0, signo_z * 1.15))
+		slots_ataque.append(Vector3(16.6, 0.0, -signo_z * 1.45))
+		slots_ataque.append(Vector3(5.5, 0.0, 0.0))
 	elif _rutina_actual == RutinaCorner.BLOQUEO_PRIMER_PALO:
-		slots_ataque.append(Vector3(17.8, 0.0, signo_z * 0.45))
-		slots_ataque.append(Vector3(13.6, 0.0, -signo_z * 0.85))
+		slots_ataque.append(Vector3(14.2, 0.0, -signo_z * 0.45))
+		slots_ataque.append(Vector3(17.4, 0.0, -signo_z * 2.15))
+		slots_ataque.append(Vector3(5.5, 0.0, 0.0))
 	else:
-		slots_ataque.append(Vector3(17.5, 0.0, -signo_z * 2.65))
-		slots_ataque.append(Vector3(13.6, 0.0, -signo_z * 0.85))
+		slots_ataque.append(Vector3(17.6, 0.0, -signo_z * 2.45))
+		slots_ataque.append(Vector3(13.4, 0.0, -signo_z * 0.75))
+		slots_ataque.append(Vector3(5.5, 0.0, 0.0))
 
 	var idx_at: int = 0
 	for comp: Jugador3D in _locales:
@@ -356,13 +367,14 @@ func _posicionar_formacion_corner(pos_corner: Vector3, dir_base: Vector3, ejecut
 		comp._actualizar_indicador_control_visual()
 		idx_at += 1
 
-	var pos_corte_5m: Vector3 = pos_c_plana + dir_base * 5.2
+	var pos_corte_5m: Vector3 = pos_c_plana + dir_base * 5.15
 	pos_corte_5m.x = clampf(pos_corte_5m.x, -19.2, 19.2)
 	pos_corte_5m.z = clampf(pos_corte_5m.z, -9.4, 9.4)
 	var slots_def: Array[Vector3] = [
 		pos_corte_5m,
-		Vector3(18.45, 0.0, signo_z * 1.75),
-		Vector3(15.6, 0.0, -signo_z * 0.65)
+		Vector3(15.8, 0.0, 0.0),
+		Vector3(17.6, 0.0, -signo_z * 1.65),
+		Vector3(13.5, 0.0, signo_z * 1.45)
 	]
 	for i: int in range(_defensores.size()):
 		var def: Jugador3D = _defensores[i]
@@ -370,7 +382,7 @@ func _posicionar_formacion_corner(pos_corner: Vector3, dir_base: Vector3, ejecut
 			continue
 		var p_def: Vector3 = slots_def[mini(i, slots_def.size() - 1)]
 		if p_def.distance_to(pos_c_plana) < 5.05:
-			p_def = pos_c_plana + dir_base * 5.2
+			p_def = pos_c_plana + dir_base * 5.15
 		def.soltar_posesion()
 		def.set_congelado(true)
 		def.fijar_en_saque(false)
@@ -392,8 +404,9 @@ func _posicionar_formacion_corner(pos_corner: Vector3, dir_base: Vector3, ejecut
 		portero_rival.rotation.y = atan2(-mira_gk.x, -mira_gk.z)
 
 
-func _aplicar_modo_vista(es_tactica: bool, inmediato: bool = false) -> void:
-	_vista_tactica_alterna = es_tactica
+func _aplicar_modo_vista(_es_tactica: bool, inmediato: bool = false) -> void:
+	# Estilo Volta FC 26: mantener siempre cámara elevada de transmisión con diana en piso y pase raso/bombeado
+	_vista_tactica_alterna = true
 	_capturando_swipe = false
 	_swipe_puntos.clear()
 	_swipe_pos_actual = Vector2.ZERO
@@ -402,38 +415,20 @@ func _aplicar_modo_vista(es_tactica: bool, inmediato: bool = false) -> void:
 	_puntos_arco_3d_preview.clear()
 	_puntos_arco_3d_bloqueado.clear()
 
-	if es_tactica:
-		if camara:
-			camara.regresar_a_broadcast(0.0 if inmediato else 0.20)
-		if capa_trazo_swipe:
-			capa_trazo_swipe.visible = false
-			capa_trazo_swipe.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			capa_trazo_swipe.queue_redraw()
-		if touch_controls:
-			touch_controls.visible = true
-			touch_controls.set_process_input(true)
-			touch_controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_transferir_control_a(_obtener_ejecutor())
-		if label_guia_swipe:
-			label_guia_swipe.visible = true
-			label_guia_swipe.text = "VISTA TÁCTICA: APUNTA Y ELIGE PASE CORTO / ELEVADO / AL HUECO"
-	else:
-		if camara:
-			camara.activar_camara_corner(_pos_corner_actual(), 1.0, inmediato)
-		_factor_altura_base_corner = camara.obtener_factor_altura_tl() if camara != null else 0.62
-		if touch_controls:
-			touch_controls.visible = false
-			touch_controls.set_process_input(false)
-			touch_controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			if touch_controls.has_method("_soltar_joystick"):
-				touch_controls._soltar_joystick()
-		if capa_trazo_swipe:
-			capa_trazo_swipe.visible = true
-			capa_trazo_swipe.mouse_filter = Control.MOUSE_FILTER_PASS
-			capa_trazo_swipe.queue_redraw()
-		if label_guia_swipe:
-			label_guia_swipe.visible = true
-			label_guia_swipe.text = "◀ IZQUIERDA: DIRECCIÓN Y ALTURA  •  DERECHA: DESLIZA Y MANTÉN PARA CENTRO CON ROSCA ▶"
+	if camara:
+		camara.regresar_a_broadcast(0.0 if inmediato else 0.20)
+	if capa_trazo_swipe:
+		capa_trazo_swipe.visible = true
+		capa_trazo_swipe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		capa_trazo_swipe.queue_redraw()
+	if touch_controls:
+		touch_controls.visible = true
+		touch_controls.set_process_input(true)
+		touch_controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_transferir_control_a(_obtener_ejecutor())
+	if label_guia_swipe:
+		label_guia_swipe.visible = true
+		label_guia_swipe.text = "JOYSTICK: MUEVE DIANA ⌾ Y APUNTA  •  PASE: RASO CORTO  •  PASE ▲ / HUECO ▲: BOMBEADO A LA DIANA"
 	_actualizar_textos_botones_ui()
 
 
@@ -826,13 +821,18 @@ func _procesar_setup_corner(delta: float) -> void:
 			ejecutor.velocity = Vector3.ZERO
 			ejecutor._pos_anclaje_saque = _pos_fija_lanzador
 			ejecutor.fijar_en_saque(true, _pos_fija_lanzador)
-			if _vista_tactica_alterna and touch_controls != null:
+			if touch_controls != null:
 				var joy: Vector2 = touch_controls.obtener_direccion_joystick()
 				if joy.length_squared() > 0.04:
-					_direccion_apuntado_tactico = Vector3(joy.x, 0.0, joy.y).normalized()
+					_pos_diana_volta.x = clampf(_pos_diana_volta.x + joy.x * 8.2 * delta, 2.5, 19.3)
+					_pos_diana_volta.z = clampf(_pos_diana_volta.z + joy.y * 8.2 * delta, -9.2, 9.2)
+					var pos_b_c: Vector3 = balon.global_position if (balon != null and is_instance_valid(balon)) else _pos_corner_actual()
+					var v_dir_d: Vector3 = Vector3(_pos_diana_volta.x - pos_b_c.x, 0.0, _pos_diana_volta.z - pos_b_c.z)
+					if v_dir_d.length_squared() > 0.01:
+						_direccion_apuntado_tactico = v_dir_d.normalized()
 					ejecutor.rotation.y = lerp_angle(ejecutor.rotation.y, atan2(-_direccion_apuntado_tactico.x, -_direccion_apuntado_tactico.z), clampf(14.0 * delta, 0.0, 1.0))
 					ejecutor._direccion_deseada = _direccion_apuntado_tactico
-		if not _vista_tactica_alterna and capa_trazo_swipe != null and capa_trazo_swipe.visible:
+		if capa_trazo_swipe != null and capa_trazo_swipe.visible:
 			capa_trazo_swipe.queue_redraw()
 		return
 
@@ -897,6 +897,31 @@ func _aplicar_impacto_post_carrera() -> void:
 		_ejecutando_impacto_tactico = true
 		if camara != null:
 			camara.notificar_impacto_tiro_libre()
+		var es_lob_diana: bool = (acc == "PASE" and _subtipo_tactico_pendiente == Jugador3D.TipoPase.ELEVADO) or (acc == "HUECO" and _subtipo_tactico_pendiente == Jugador3D.TipoHueco.FILTRADO_ELEVADO)
+		if es_lob_diana:
+			var d_horiz: float = Vector2(_pos_diana_volta.x - pos_b_exacta.x, _pos_diana_volta.z - pos_b_exacta.z).length()
+			var t_vuelo_d: float = clampf(d_horiz / 15.5, 0.52, 1.05)
+			var vx_d: float = (_pos_diana_volta.x - pos_b_exacta.x) / t_vuelo_d
+			var vz_d: float = (_pos_diana_volta.z - pos_b_exacta.z) / t_vuelo_d
+			var vy_d: float = (0.143 - pos_b_exacta.y) / t_vuelo_d + 0.5 * 9.8 * t_vuelo_d
+			var masa_bd: float = balon.mass if (balon != null and balon.mass > 0.05) else 0.43
+			var impulso_d: Vector3 = Vector3(vx_d, vy_d, vz_d) * masa_bd
+			var dir_flat_d: Vector3 = Vector3(vx_d, 0.0, vz_d).normalized()
+			if ejecutor != null and is_instance_valid(ejecutor):
+				ejecutor._en_posicion_saque = false
+				ejecutor.fijar_en_saque(false)
+				ejecutor.soltar_posesion()
+				if dir_flat_d.length_squared() > 0.01:
+					ejecutor.rotation.y = atan2(-dir_flat_d.x, -dir_flat_d.z)
+			balon.sacador_autorizado = null
+			balon.liberar(impulso_d, 0, false)
+			_iniciar_live_play("¡CENTRO BOMBEADO A LA DIANA!")
+			if touch_controls != null:
+				touch_controls.activar_marcador_caida_corner(_pos_diana_volta, t_vuelo_d + 0.30)
+			_desmarcar_atacantes_al_centro(_pos_diana_volta, t_vuelo_d)
+			_ejecutando_impacto_tactico = false
+			return
+
 		if ejecutor != null and is_instance_valid(ejecutor):
 			balon.sacador_autorizado = ejecutor
 			if acc == "TAP_PIE" or acc == "TAP_HUECO":
@@ -1140,7 +1165,11 @@ func _actualizar_control_en_vivo(delta: float, portador: Jugador3D) -> void:
 
 
 func _on_capa_trazo_swipe_draw() -> void:
-	if capa_trazo_swipe == null or _vista_tactica_alterna:
+	if capa_trazo_swipe == null:
+		return
+	if _vista_tactica_alterna:
+		if estado_actual == EstadoCorner.CORNER_SETUP and not _disparo_realizado and _mostrar_diana_volta and camara != null:
+			TouchControls.dibujar_diana_volta_piso_2d(capa_trazo_swipe, camara, _pos_diana_volta)
 		return
 	var arco_3d: PackedVector3Array = _puntos_arco_3d_preview if _capturando_swipe else _puntos_arco_3d_bloqueado
 	var mostrar_live: bool = (estado_actual == EstadoCorner.LIVE_PLAY and arco_3d.size() >= 2)
@@ -1216,7 +1245,10 @@ func _on_capa_trazo_swipe_draw() -> void:
 func _on_cambiar_vista_pressed() -> void:
 	if estado_actual != EstadoCorner.CORNER_SETUP or _disparo_realizado or _en_secuencia_carrera or _en_pausa_post_swipe:
 		return
-	_aplicar_modo_vista(not _vista_tactica_alterna, false)
+	_mostrar_diana_volta = not _mostrar_diana_volta
+	_actualizar_textos_botones_ui()
+	if capa_trazo_swipe:
+		capa_trazo_swipe.queue_redraw()
 
 
 func _on_elegir_lanzador_pressed() -> void:

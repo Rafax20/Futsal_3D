@@ -515,7 +515,7 @@ grow_vertical = 0
 mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.92, 0.42, 0.96)
 theme_override_font_sizes/font_size = 13
-text = "◀ IZQUIERDA: DIRECCIÓN Y ALTURA  •  DERECHA: DESLIZA Y MANTÉN PARA CENTRO CON ROSCA ▶"
+text = "JOYSTICK: MUEVE DIANA ⌾ Y APUNTA  •  PASE: RASO CORTO  •  PASE ▲ / HUECO ▲: BOMBEADO A LA DIANA"
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -539,7 +539,7 @@ focus_mode = 0
 theme_override_font_sizes/font_size = 12
 theme_override_styles/normal = SubResource("StyleBoxFlat_btn_aux")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_aux")
-text = "🎥 VISTA TÁCTICA"
+text = "🎯 DIANA PISO: ON"
 
 [node name="BotonElegirLanzador" type="Button" parent="UIEntrenamiento/PanelEjecucionCorner/ContenedorBotonesAux"]
 custom_minimum_size = Vector2(208, 40)

@@ -101,6 +101,8 @@ var _es_cucharita_pendiente_tl: bool = false
 # Estado específico de Tiro de Esquina (Córner Izquierda/Derecha en partido y diana de caída ><)
 var _modo_corner_activo: bool = false
 var _vista_tactica_corner: bool = false
+var _pos_diana_volta_corner: Vector3 = Vector3(14.6, 0.04, 0.0)
+var _mostrar_diana_volta_corner: bool = true
 var _punto_caida_pendiente_corner: Vector3 = Vector3.ZERO
 var _t_vuelo_pendiente_corner: float = 0.72
 var _marcador_caida_corner_activo: bool = false
@@ -571,6 +573,9 @@ func _dibujar_guias_juego_abierto() -> void:
 						_dibujar_cursor_triangulo_invertido(camara.unproject_position(pt_cab_dm), Color(0.86, 0.89, 0.90, 0.72), 0.90)
 					break
 
+	if _modo_corner_activo and _mostrar_diana_volta_corner:
+		_dibujar_diana_volta_piso_2d(self, camara, _pos_diana_volta_corner)
+
 	if _marcador_caida_corner_activo and _t_marcador_caida_corner > 0.0:
 		if not camara.is_position_behind(_punto_caida_corner_3d):
 			var p_diana_2d: Vector2 = camara.unproject_position(_punto_caida_corner_3d)
@@ -599,6 +604,38 @@ func _dibujar_guias_juego_abierto() -> void:
 			draw_rect(rect_b, Color(0.86, 0.94, 1.0, 0.75), false, 1.0)
 
 
+## Dibuja la retícula amarilla estilo Volta FC 26 en el piso para apuntar centros rasos/bombeados en córners
+static func dibujar_diana_volta_piso_2d(canvas: Control, camara: Camera3D, pos_diana: Vector3) -> void:
+	_dibujar_diana_volta_piso_2d(canvas, camara, pos_diana)
+
+
+static func _dibujar_diana_volta_piso_2d(canvas: Control, camara: Camera3D, pos_diana: Vector3) -> void:
+	if canvas == null or camara == null or not is_instance_valid(camara):
+		return
+	var p_centro: Vector3 = Vector3(pos_diana.x, 0.04, pos_diana.z)
+	if camara.is_position_behind(p_centro):
+		return
+	var col_oro: Color = Color(1.0, 0.86, 0.16, 0.88)
+	var col_suave: Color = Color(1.0, 0.90, 0.30, 0.38)
+	for radio_m: float in [0.92, 0.44]:
+		var pts: PackedVector2Array = PackedVector2Array()
+		for i: int in range(25):
+			var ang: float = (float(i) / 24.0) * TAU
+			var pw: Vector3 = p_centro + Vector3(cos(ang) * radio_m, 0.0, sin(ang) * radio_m)
+			if not camara.is_position_behind(pw):
+				pts.append(camara.unproject_position(pw))
+		if pts.size() >= 3:
+			canvas.draw_polyline(pts, col_oro if radio_m > 0.6 else col_suave, 2.5 if radio_m > 0.6 else 1.8, true)
+	var px_a: Vector3 = p_centro - Vector3(0.58, 0.0, 0.0)
+	var px_b: Vector3 = p_centro + Vector3(0.58, 0.0, 0.0)
+	var pz_a: Vector3 = p_centro - Vector3(0.0, 0.0, 0.58)
+	var pz_b: Vector3 = p_centro + Vector3(0.0, 0.0, 0.58)
+	if not camara.is_position_behind(px_a) and not camara.is_position_behind(px_b):
+		canvas.draw_line(camara.unproject_position(px_a), camara.unproject_position(px_b), col_oro, 2.0, true)
+	if not camara.is_position_behind(pz_a) and not camara.is_position_behind(pz_b):
+		canvas.draw_line(camara.unproject_position(pz_a), camara.unproject_position(pz_b), col_oro, 2.0, true)
+
+
 func _process(delta: float) -> void:
 	_t_linea_ejecutada = maxf(0.0, _t_linea_ejecutada - delta)
 	if _t_marcador_caida_corner > 0.0:
@@ -608,6 +645,21 @@ func _process(delta: float) -> void:
 	_procesar_carga_potencia(delta)
 	_procesar_input_teclado()
 	_procesar_input_gamepad(delta)
+	if _modo_corner_activo and visible and not _en_secuencia_carrera_tl:
+		if _direccion_joystick_actual.length() > 0.14:
+			var jug_c_d: Jugador3D = obtener_jugador_activo()
+			var signo_ataque_x: float = 1.0 if (jug_c_d == null or jug_c_d.equipo == Jugador3D.Equipo.LOCAL) else -1.0
+			var x_min_d: float = 2.5 if signo_ataque_x > 0.0 else -19.3
+			var x_max_d: float = 19.3 if signo_ataque_x > 0.0 else -2.5
+			_pos_diana_volta_corner.x = clampf(_pos_diana_volta_corner.x + _direccion_joystick_actual.x * 8.2 * delta, x_min_d, x_max_d)
+			_pos_diana_volta_corner.z = clampf(_pos_diana_volta_corner.z + _direccion_joystick_actual.y * 8.2 * delta, -9.2, 9.2)
+			if jug_c_d != null and is_instance_valid(jug_c_d):
+				var v_d: Vector3 = Vector3(_pos_diana_volta_corner.x - jug_c_d.global_position.x, 0.0, _pos_diana_volta_corner.z - jug_c_d.global_position.z)
+				if v_d.length_squared() > 0.01:
+					var vn: Vector3 = v_d.normalized()
+					jug_c_d._direccion_deseada = vn
+					jug_c_d.direccion_virtual = Vector2(vn.x, vn.z)
+					jug_c_d.rotation.y = lerp_angle(jug_c_d.rotation.y, atan2(-vn.x, -vn.z), clampf(14.0 * delta, 0.0, 1.0))
 	if (not _modo_tiro_libre_activo or _vista_tactica_corner or _modo_penal_portero_activo or _modo_penal_lanzador_activo) and visible:
 		queue_redraw()
 
@@ -848,24 +900,33 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 			_modo_penal_lanzador_activo = false
 			_modo_penal_portero_activo = false
 			_modo_corner_activo = true
-			_vista_tactica_corner = false
-			_modo_tiro_libre_activo = true
+			_vista_tactica_corner = true
+			_modo_tiro_libre_activo = false
+			_pos_diana_volta_corner = Vector3(14.6, 0.04, 0.0)
 			_swipe_pos_actual_tl = Vector2.ZERO
 			_dir_salida_swipe_tl = Vector2.ZERO
 			_vel_pico_inicial_swipe_tl = 0.0
 			_puntos_arco_3d_tl.clear()
-			if joystick_base: joystick_base.visible = false
-			if btn_pase: btn_pase.visible = false
-			if btn_hueco: btn_hueco.visible = false
-			if btn_tiro: btn_tiro.visible = false
-			if btn_sprint: btn_sprint.visible = false
+			if joystick_base: joystick_base.visible = true
+			if btn_pase: btn_pase.visible = true
+			if btn_hueco: btn_hueco.visible = true
+			if btn_tiro: btn_tiro.visible = true
+			if btn_sprint: btn_sprint.visible = true
 			if barra_potencia: barra_potencia.visible = false
 			if label_gesto_activo: label_gesto_activo.visible = false
 			if label_flecha_tiro_up: label_flecha_tiro_up.visible = false
 			if label_flecha_tiro_down: label_flecha_tiro_down.visible = false
-			if label_flecha_pase_up: label_flecha_pase_up.visible = false
+			if label_flecha_pase_up: label_flecha_pase_up.visible = true
+			btn_pase.text = "PASE"
+			btn_hueco.text = "HUECO"
+			btn_tiro.text = "TIRO"
+			btn_sprint.text = "FIJO"
+			_asignar_estilo_boton(btn_pase, _style_pase_ataque)
+			_asignar_estilo_boton(btn_hueco, _style_hueco_ataque)
+			_asignar_estilo_boton(btn_tiro, _style_tiro_ataque)
+			_asignar_estilo_boton(btn_sprint, _style_sprint_ataque)
 			if _contenedor_aux_penal: _contenedor_aux_penal.visible = false
-			if contenedor_tiro_libre: contenedor_tiro_libre.visible = true
+			if contenedor_tiro_libre: contenedor_tiro_libre.visible = false
 			if _contenedor_aux_corner: _contenedor_aux_corner.visible = true
 			_actualizar_textos_aux_corner()
 			queue_redraw()
@@ -991,7 +1052,7 @@ func _asegurar_botones_aux_corner() -> void:
 	_btn_corner_vista.add_theme_stylebox_override("normal", estilo_aux)
 	_btn_corner_vista.add_theme_stylebox_override("hover", estilo_aux)
 	_btn_corner_vista.add_theme_stylebox_override("pressed", estilo_aux)
-	_btn_corner_vista.text = "🎥 VISTA TÁCTICA"
+	_btn_corner_vista.text = "🎯 DIANA PISO: ON"
 	_btn_corner_vista.pressed.connect(_on_corner_vista_pressed)
 	_contenedor_aux_corner.add_child(_btn_corner_vista)
 
@@ -1022,7 +1083,7 @@ func _asegurar_botones_aux_corner() -> void:
 
 func _actualizar_textos_aux_corner() -> void:
 	if _btn_corner_vista != null:
-		_btn_corner_vista.text = "🎥 VISTA CÓRNER" if _vista_tactica_corner else "🎥 VISTA TÁCTICA"
+		_btn_corner_vista.text = "🎯 DIANA PISO: ON" if _mostrar_diana_volta_corner else "🎯 DIANA PISO: OFF"
 	if _btn_corner_estrategia != null and _gestor_partido != null and _gestor_partido.has_method("obtener_nombre_rutina_corner"):
 		_btn_corner_estrategia.text = "📋 JUGADA: %s" % _gestor_partido.obtener_nombre_rutina_corner()
 	if _btn_corner_corto != null and _gestor_partido != null and "_corner_corto_activo" in _gestor_partido:
@@ -1032,16 +1093,9 @@ func _actualizar_textos_aux_corner() -> void:
 func _on_corner_vista_pressed() -> void:
 	if not _modo_corner_activo or _en_secuencia_carrera_tl:
 		return
-	_vista_tactica_corner = not _vista_tactica_corner
-	var camara: CamaraTransmision = _obtener_camara_transmision()
-	if camara != null:
-		if _vista_tactica_corner:
-			camara.regresar_a_broadcast(0.22)
-		else:
-			var pos_s: Vector3 = _gestor_partido.obtener_pos_saque() if _gestor_partido != null else Vector3(19.55, 0.143, -9.55)
-			camara.activar_camara_corner(pos_s, 1.0, false)
-	conmutar_vista_tiro_libre(_vista_tactica_corner)
+	_mostrar_diana_volta_corner = not _mostrar_diana_volta_corner
 	_actualizar_textos_aux_corner()
+	queue_redraw()
 
 
 func _on_corner_estrategia_pressed() -> void:
@@ -1680,6 +1734,10 @@ func _finalizar_toque_pase() -> void:
 		_potencia_acumulada = 0.0
 		_gesto_pase_detectado = Jugador3D.TipoPase.RASO
 		
+		if _modo_corner_activo and tipo_pase_final == Jugador3D.TipoPase.ELEVADO:
+			_ejecutar_lob_volta_corner(_pos_diana_volta_corner)
+			pase_solicitado.emit(pot, tipo_pase_final)
+			return
 		var jugador: Jugador3D = obtener_jugador_activo()
 		if jugador and is_instance_valid(jugador):
 			jugador.accion_pase_presionada(pot, tipo_pase_final)
@@ -1738,10 +1796,56 @@ func _finalizar_toque_hueco() -> void:
 		_accion_cargando = ""
 		_potencia_acumulada = 0.0
 		_gesto_hueco_detectado = Jugador3D.TipoHueco.FILTRADO_RASO
+		if _modo_corner_activo and tipo_hueco_final == Jugador3D.TipoHueco.FILTRADO_ELEVADO:
+			_ejecutar_lob_volta_corner(_pos_diana_volta_corner)
+			hueco_solicitado.emit(pot)
+			return
 		var jugador: Jugador3D = obtener_jugador_activo()
 		if jugador and is_instance_valid(jugador):
 			jugador.accion_hueco_presionada(pot, tipo_hueco_final)
 		hueco_solicitado.emit(pot)
+
+
+func _ejecutar_lob_volta_corner(pos_diana: Vector3) -> void:
+	var balon: Balon3D = obtener_balon()
+	if balon == null or not is_instance_valid(balon):
+		return
+	var sacador: Jugador3D = _gestor_partido.obtener_sacador_actual() if _gestor_partido else obtener_jugador_activo()
+	var pos_b: Vector3 = balon.global_position
+	var d_horiz: float = Vector2(pos_diana.x - pos_b.x, pos_diana.z - pos_b.z).length()
+	var t_vuelo: float = clampf(d_horiz / 15.5, 0.52, 1.05)
+	var vx: float = (pos_diana.x - pos_b.x) / t_vuelo
+	var vz: float = (pos_diana.z - pos_b.z) / t_vuelo
+	var vy: float = (0.143 - pos_b.y) / t_vuelo + 0.5 * 9.8 * t_vuelo
+	var masa_b: float = balon.mass if balon.mass > 0.05 else 0.43
+	var impulso: Vector3 = Vector3(vx, vy, vz) * masa_b
+	var dir_flat: Vector3 = Vector3(vx, 0.0, vz).normalized()
+	if sacador != null and is_instance_valid(sacador):
+		sacador._en_posicion_saque = false
+		sacador.fijar_en_saque(false)
+		sacador.soltar_posesion()
+		sacador._t_anim_patada = 0.28
+		sacador.velocity = Vector3.ZERO
+		if dir_flat.length_squared() > 0.01:
+			sacador.rotation.y = atan2(-dir_flat.x, -dir_flat.z)
+	balon.sacador_autorizado = null
+	balon.liberar(impulso, 0, false)
+	activar_marcador_caida_corner(pos_diana, t_vuelo + 0.30)
+	_aplicar_modo_hud(ModoHUD.ATAQUE)
+	if get_tree() != null:
+		var rematador: Jugador3D = null
+		var min_dist: float = INF
+		for n: Node in get_tree().get_nodes_in_group("equipo_local"):
+			var comp: Jugador3D = n as Jugador3D
+			if comp == null or not is_instance_valid(comp) or comp == sacador or comp.posicion_tactica == "PORTERO" or comp.esta_expulsado:
+				continue
+			var d_c: float = comp.global_position.distance_to(pos_diana)
+			if d_c < min_dist:
+				min_dist = d_c
+				rematador = comp
+		if rematador != null:
+			rematador.correr_al_espacio(pos_diana, t_vuelo + 0.55)
+			rematador._asignar_control_a_este_jugador()
 
 
 func _iniciar_toque_sprint(touch_idx: int, pos_inicial: Vector2) -> void:
