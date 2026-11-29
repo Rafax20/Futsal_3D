@@ -47,6 +47,7 @@ enum PuntoPenal {
 @onready var panel_ejecucion: Control = $UIEntrenamiento/PanelEjecucionPenal as Control
 @onready var contenedor_botones_aux: Control = $UIEntrenamiento/PanelEjecucionPenal/ContenedorBotonesAux as Control
 @onready var btn_elegir_lanzador: Button = $UIEntrenamiento/PanelEjecucionPenal/ContenedorBotonesAux/BotonElegirLanzador as Button
+@onready var btn_estado_fisico: Button = $UIEntrenamiento/PanelEjecucionPenal/ContenedorBotonesAux/BotonEstadoFisico as Button
 @onready var btn_toggle_guia: Button = $UIEntrenamiento/PanelEjecucionPenal/ContenedorBotonesAux/BotonToggleGuia as Button
 @onready var label_guia_swipe: Label = $UIEntrenamiento/PanelEjecucionPenal/LabelGuiaSwipe as Label
 
@@ -110,6 +111,9 @@ var _goles_pateador: int = 0
 var _intentos_pateador: int = 0
 var _atajadas_portero: int = 0
 var _intentos_portero: int = 0
+var _indice_fatiga_prueba: int = 0
+var _y_tiro_pendiente: float = 0.85
+var _signo_pantalla_gk: float = 0.0
 
 
 func _ready() -> void:
@@ -169,6 +173,8 @@ func _conectar_senales() -> void:
 		btn_distancia.pressed.connect(_on_distancia_pressed)
 	if btn_elegir_lanzador:
 		btn_elegir_lanzador.pressed.connect(_on_elegir_lanzador_pressed)
+	if btn_estado_fisico:
+		btn_estado_fisico.pressed.connect(_on_estado_fisico_pressed)
 	if btn_toggle_guia:
 		btn_toggle_guia.pressed.connect(_on_toggle_guia_pressed)
 
@@ -224,6 +230,8 @@ func _preparar_duelo_penal(inmediato: bool = false) -> void:
 	_pie_apoyo_plantado = false
 	_dive_ejecutado_en_duelo = false
 	_accion_gk_pendiente.clear()
+	_signo_pantalla_gk = 0.0
+	_y_tiro_pendiente = 0.85
 	_capturando_swipe = false
 	_touch_id = -1
 	_puntos_haz_3d.clear()
@@ -287,6 +295,7 @@ func _preparar_duelo_penal(inmediato: bool = false) -> void:
 			balon.global_position = _pos_balon_penal
 		_pos_inicio_carrera = pos_anclaje
 		_pos_impacto_carrera = pos_balon_plana - dir_arco * 0.40 + vec_der * (0.18 * signo_pie)
+		_aplicar_estamina_lanzador_prueba()
 
 	if camara != null:
 		camara.activar_camara_penal(_pos_balon_penal, _pos_centro_arco, inmediato)
@@ -308,9 +317,18 @@ func _preparar_duelo_penal(inmediato: bool = false) -> void:
 		capa_trazo_swipe.queue_redraw()
 
 
+func _aplicar_estamina_lanzador_prueba() -> void:
+	if _lanzador_activo == null or not is_instance_valid(_lanzador_activo):
+		return
+	var vals_estamina: Array[float] = [100.0, 52.0, 18.0]
+	var est_val: float = vals_estamina[posmod(_indice_fatiga_prueba, vals_estamina.size())]
+	_lanzador_activo.establecer_estamina(est_val)
+
+
 func _preparar_tiro_cpu_arquero(pos_balon_plana: Vector3, dir_arco: Vector3) -> void:
 	var z_obj: float = randf_range(-1.32, 1.32)
 	var y_obj: float = lerpf(0.22, 1.82, randf())
+	_y_tiro_pendiente = y_obj
 	var rapidez: float = randf_range(19.5, 25.4) if _punto_actual == PuntoPenal.SEIS_METROS else randf_range(21.5, 26.8)
 	var punto_obj: Vector3 = Vector3(_pos_centro_arco.x, y_obj, z_obj)
 	var dist_h: float = Vector2(punto_obj.x - pos_balon_plana.x, punto_obj.z - pos_balon_plana.z).length()
@@ -345,19 +363,22 @@ func _actualizar_ui_rol() -> void:
 
 	if btn_elegir_lanzador and _lanzador_activo != null:
 		var nom: String = _lanzador_activo.nombre_jugador if _lanzador_activo.nombre_jugador != "" else _lanzador_activo.posicion_tactica
-		btn_elegir_lanzador.text = "👤 #%d %s" % [_lanzador_activo.dorsal, nom]
+		btn_elegir_lanzador.text = "👤 #%d %s (FIN %d • RES %d)" % [_lanzador_activo.dorsal, nom, int(roundf(_lanzador_activo.finalizacion)), int(roundf(_lanzador_activo.resistencia))]
+	if btn_estado_fisico:
+		var textos_est: Array[String] = ["⚡ FÍSICO: FRESCO 100%", "😓 FÍSICO: CANSADO 52%", "🥵 FÍSICO: AGOTADO 18%"]
+		btn_estado_fisico.text = textos_est[posmod(_indice_fatiga_prueba, textos_est.size())]
 	if btn_toggle_guia:
-		btn_toggle_guia.text = "🎯 GUÍA CIAN: ON" if _mostrar_guia_cian else "🎯 GUÍA CIAN: OFF"
+		btn_toggle_guia.text = "🎯 GUÍA TIRO: ON" if _mostrar_guia_cian else "🎯 GUÍA TIRO: OFF"
 
 	if label_guia_swipe:
 		if es_pateador:
-			label_guia_swipe.text = "DESLIZA DESDE EL BALÓN HACIA EL ARCO PARA DEFINIR ALTURA, ÁNGULO Y VELOCIDAD"
+			label_guia_swipe.text = "DESLIZA EN LÍNEA RECTA DESDE EL BALÓN HACIA LAS 6 ZONAS DEL ARCO"
 		else:
-			label_guia_swipe.text = "DESLIZA EN LA PANTALLA ANTES DEL IMPACTO PARA LANZARTE (IZQ / DER / ARRIBA / ABAJO)"
+			label_guia_swipe.text = "ELIGE LADO ANTES DEL PIE DE APOYO PARA ACHICAR ESPACIO (IZQ / CENTRO / DER)"
 
 
 func _es_posicion_en_ui(pos_pantalla: Vector2) -> bool:
-	for b: Button in [btn_salir_menu, btn_cambiar_rol, btn_distancia, btn_elegir_lanzador, btn_toggle_guia]:
+	for b: Button in [btn_salir_menu, btn_cambiar_rol, btn_distancia, btn_elegir_lanzador, btn_estado_fisico, btn_toggle_guia]:
 		if b != null and is_instance_valid(b) and b.is_visible_in_tree():
 			if b.get_global_rect().has_point(pos_pantalla):
 				return true
@@ -460,6 +481,19 @@ func _finalizar_swipe_pateador(pos_final: Vector2) -> void:
 
 	var dur_s: float = maxf(0.06, (Time.get_ticks_msec() / 1000.0) - _swipe_tiempo_inicio)
 	var vp_size: Vector2 = get_viewport().get_visible_rect().size if get_viewport() else Vector2(1280.0, 720.0)
+	var eval_preview: Dictionary = TouchControls.evaluar_balistica_swipe_penal(
+		_pos_balon_penal,
+		_pos_centro_arco,
+		camara,
+		vp_size,
+		_swipe_inicio_2d,
+		_swipe_actual_2d,
+		dur_s,
+		0.0,
+		balon,
+		_lanzador_activo,
+		false
+	)
 	var eval_p: Dictionary = TouchControls.evaluar_balistica_swipe_penal(
 		_pos_balon_penal,
 		_pos_centro_arco,
@@ -470,15 +504,17 @@ func _finalizar_swipe_pateador(pos_final: Vector2) -> void:
 		dur_s,
 		0.0,
 		balon,
-		_lanzador_activo
+		_lanzador_activo,
+		true
 	)
-	_puntos_haz_3d = eval_p["puntos_3d"] as PackedVector3Array
+	_puntos_haz_3d = eval_preview["puntos_3d"] as PackedVector3Array
 	_dir_tiro_pendiente = eval_p["dir_tiro_3d"] as Vector3
 	var vel_vec: Vector3 = eval_p["vel_vector"] as Vector3
 	var masa_b: float = balon.mass if (balon != null and balon.mass > 0.05) else 0.43
 	_impulso_pendiente = vel_vec * masa_b
 	_comba_pendiente = float(eval_p["comba_ajustada"])
 	_t_vuelo_pendiente = float(eval_p["t_vuelo"])
+	_y_tiro_pendiente = float(eval_p["y_objetivo"])
 
 	if contenedor_botones_aux:
 		contenedor_botones_aux.visible = false
@@ -530,6 +566,7 @@ func _confirmar_orden_gk(delta_2d: Vector2, al_soltar: bool) -> void:
 		lat_c.y = 0.0
 		if lat_c.length_squared() > 0.001:
 			u_lat = lat_c.normalized()
+	_signo_pantalla_gk = signf(delta_2d.x) if absf(delta_2d.x) >= 26.0 else 0.0
 	_accion_gk_pendiente = TouchControls.evaluar_swipe_arquero_penal(delta_2d, u_lat)
 	if _pie_apoyo_plantado and not _dive_ejecutado_en_duelo and al_soltar:
 		_disparar_estirada_usuario(0.92)
@@ -541,7 +578,7 @@ func _disparar_estirada_usuario(alcance: float = 1.0) -> void:
 	_dive_ejecutado_en_duelo = true
 	var dir_z: float = float(_accion_gk_pendiente.get("dir_z_mundo", 0.0))
 	var nivel_h: int = int(_accion_gk_pendiente.get("nivel_altura", 1))
-	_portero_activo.ejecutar_estirada_penal(dir_z, nivel_h, alcance)
+	_portero_activo.ejecutar_estirada_penal(dir_z, nivel_h, alcance, _y_tiro_pendiente)
 
 
 func _physics_process(delta: float) -> void:
@@ -622,12 +659,13 @@ func _ejecutar_dive_ia_portero() -> void:
 	if randf() < 0.14:
 		dir_z_gk = 0.0
 	var nivel_h: int = 2 if _dir_tiro_pendiente.y > 0.12 else (1 if randf() < 0.5 else 0)
-	_portero_activo.ejecutar_estirada_penal(dir_z_gk, nivel_h, randf_range(0.76, 1.0))
+	_portero_activo.ejecutar_estirada_penal(dir_z_gk, nivel_h, randf_range(0.76, 1.0), _y_tiro_pendiente)
 
 
 func _ejecutar_impacto_penal() -> void:
 	estado_actual = EstadoDuelo.POST_IMPACTO
 	_tiempo_post_impacto = 0.0
+	_signo_pantalla_gk = 0.0
 	_puntos_haz_3d.clear()
 	if capa_trazo_swipe:
 		capa_trazo_swipe.queue_redraw()
@@ -779,6 +817,8 @@ func _on_capa_trazo_swipe_draw() -> void:
 			TouchControls.dibujar_haz_penal_2d(capa_trazo_swipe, camara, _puntos_haz_3d, u_lat)
 	else:
 		if _portero_activo != null and is_instance_valid(_portero_activo) and estado_actual != EstadoDuelo.TRANSICION_FADE:
+			if estado_actual != EstadoDuelo.POST_IMPACTO and not _portero_activo._arquero_en_compromiso_suelo():
+				TouchControls.dibujar_guia_arquero_penal_2d(capa_trazo_swipe, camara, _portero_activo, _signo_pantalla_gk)
 			var pos_cab: Vector3 = _portero_activo.global_position + Vector3(0.0, 2.20, 0.0)
 			if not camara.is_position_behind(pos_cab):
 				var p2d: Vector2 = camara.unproject_position(pos_cab)
@@ -813,6 +853,14 @@ func _on_elegir_lanzador_pressed() -> void:
 		return
 	_indice_lanzador_local = (_indice_lanzador_local + 1) % _locales.size()
 	_preparar_duelo_penal(true)
+
+
+func _on_estado_fisico_pressed() -> void:
+	if _rol_actual != RolPenal.PATEADOR or estado_actual != EstadoDuelo.PENAL_SETUP or _en_pausa_post_swipe:
+		return
+	_indice_fatiga_prueba = (_indice_fatiga_prueba + 1) % 3
+	_aplicar_estamina_lanzador_prueba()
+	_actualizar_ui_rol()
 
 
 func _on_toggle_guia_pressed() -> void:

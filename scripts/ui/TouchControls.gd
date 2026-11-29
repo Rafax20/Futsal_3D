@@ -122,6 +122,8 @@ var _penal_pos_arco_objetivo: Vector3 = Vector3(20.0, 0.0, 0.0)
 var _penal_gk_touch_id: int = -1
 var _penal_gk_inicio_swipe: Vector2 = Vector2.ZERO
 var _penal_gk_accion_pendiente: Dictionary = {}
+var _penal_gk_signo_elegido: float = 0.0
+var _y_tiro_pendiente_penal: float = 0.85
 var _contenedor_aux_penal: VBoxContainer = null
 var _btn_penal_lanzador: Button = null
 var _btn_penal_guia: Button = null
@@ -262,6 +264,8 @@ func _draw() -> void:
 		var cam_gk: CamaraTransmision = _obtener_camara_transmision()
 		var jug_gk: Jugador3D = _obtener_portero_local_para_penal()
 		if cam_gk != null and is_instance_valid(cam_gk) and jug_gk != null and is_instance_valid(jug_gk):
+			if not jug_gk._arquero_en_compromiso_suelo():
+				dibujar_guia_arquero_penal_2d(self, cam_gk, jug_gk, _penal_gk_signo_elegido)
 			var pos_cab_gk: Vector3 = jug_gk.global_position + Vector3(0.0, 2.20, 0.0)
 			if not cam_gk.is_position_behind(pos_cab_gk):
 				_dibujar_cursor_triangulo_invertido(cam_gk.unproject_position(pos_cab_gk), Color(0.15, 0.94, 0.92, 0.96), 1.15)
@@ -905,6 +909,7 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 			_en_secuencia_carrera_tl = false
 			_penal_gk_touch_id = -1
 			_penal_gk_accion_pendiente.clear()
+			_penal_gk_signo_elegido = 0.0
 			_puntos_arco_3d_tl.clear()
 			if joystick_base: joystick_base.visible = false
 			if btn_pase: btn_pase.visible = false
@@ -1179,15 +1184,16 @@ func _obtener_portero_rival_para_penal() -> Jugador3D:
 	return null
 
 
-func notificar_pie_apoyo_penal_rival() -> void:
+func notificar_pie_apoyo_penal_rival(y_tiro_ia: float = -1.0) -> void:
 	if not _modo_penal_portero_activo:
 		return
 	var jug_gk: Jugador3D = _obtener_portero_local_para_penal()
 	if jug_gk != null and is_instance_valid(jug_gk) and not _penal_gk_accion_pendiente.is_empty():
 		var dir_z: float = float(_penal_gk_accion_pendiente.get("dir_z_mundo", 0.0))
 		var nivel_h: int = int(_penal_gk_accion_pendiente.get("nivel_altura", 1))
-		jug_gk.ejecutar_estirada_penal(dir_z, nivel_h, 1.0)
+		jug_gk.ejecutar_estirada_penal(dir_z, nivel_h, 1.0, y_tiro_ia)
 		_penal_gk_accion_pendiente.clear()
+		_penal_gk_signo_elegido = 0.0
 
 
 ## Conmuta de forma adaptativa la UI en tiros libres y córners (Vista táctica vs Vista OTS con swipe)
@@ -3071,7 +3077,7 @@ func _procesar_secuencia_carrera_tiro_libre(delta: float) -> void:
 				if randf() < 0.14:
 					dir_z_gk = 0.0
 				var lvl_h: int = 2 if _dir_tiro_pendiente_tl.y > 0.11 else (1 if randf() < 0.5 else 0)
-				gk_riv.ejecutar_estirada_penal(dir_z_gk, lvl_h, randf_range(0.78, 1.0))
+				gk_riv.ejecutar_estirada_penal(dir_z_gk, lvl_h, randf_range(0.78, 1.0), _y_tiro_pendiente_penal)
 		if progreso >= 0.72 and sacador._t_anim_patada <= 0.0:
 			sacador._en_carrera_tiro_libre = false
 			sacador._t_anim_patada = 0.28
@@ -3268,6 +3274,19 @@ func _finalizar_swipe_penal_partido(pos_final: Vector2) -> void:
 	var balon_p: Balon3D = obtener_balon()
 	var sac_p: Jugador3D = _gestor_partido.obtener_sacador_actual() if _gestor_partido else obtener_jugador_activo()
 	var pos_bp: Vector3 = balon_p.global_position if (balon_p != null and is_instance_valid(balon_p)) else Vector3(14.0, 0.143, 0.0)
+	var eval_preview: Dictionary = evaluar_balistica_swipe_penal(
+		pos_bp,
+		_penal_pos_arco_objetivo,
+		cam_p,
+		get_viewport_rect().size,
+		p0,
+		_swipe_pos_actual_tl,
+		dur_s,
+		0.0,
+		balon_p,
+		sac_p,
+		false
+	)
 	var eval_p: Dictionary = evaluar_balistica_swipe_penal(
 		pos_bp,
 		_penal_pos_arco_objetivo,
@@ -3278,9 +3297,11 @@ func _finalizar_swipe_penal_partido(pos_final: Vector2) -> void:
 		dur_s,
 		0.0,
 		balon_p,
-		sac_p
+		sac_p,
+		true
 	)
-	_puntos_arco_3d_tl = eval_p["puntos_3d"] as PackedVector3Array
+	_puntos_arco_3d_tl = eval_preview["puntos_3d"] as PackedVector3Array
+	_y_tiro_pendiente_penal = float(eval_p["y_objetivo"])
 	queue_redraw()
 	_iniciar_secuencia_carrera_tiro_libre(
 		eval_p["dir_tiro_3d"] as Vector3,
@@ -3331,6 +3352,7 @@ func _registrar_orden_swipe_penal_portero(delta_2d: Vector2) -> void:
 		lat_c.y = 0.0
 		if lat_c.length_squared() > 0.001:
 			u_lat = lat_c.normalized()
+	_penal_gk_signo_elegido = signf(delta_2d.x) if absf(delta_2d.x) >= 26.0 else 0.0
 	_penal_gk_accion_pendiente = evaluar_swipe_arquero_penal(delta_2d, u_lat)
 
 
@@ -3338,10 +3360,11 @@ func _finalizar_swipe_penal_portero(pos_fin: Vector2) -> void:
 	var delta_2d: Vector2 = pos_fin - _penal_gk_inicio_swipe
 	_registrar_orden_swipe_penal_portero(delta_2d)
 	if _gestor_partido != null and "_penal_ia_pie_apoyo_notificado" in _gestor_partido and bool(_gestor_partido._penal_ia_pie_apoyo_notificado):
-		notificar_pie_apoyo_penal_rival()
+		var y_ia_val: float = float(_gestor_partido._y_penal_ia) if "_y_penal_ia" in _gestor_partido else -1.0
+		notificar_pie_apoyo_penal_rival(y_ia_val)
 
 
-## Balística directa 1:1 hacia el arco de futsal (3m x 2m) sin barra de potencia
+## Balística lineal recta en 6 zonas hacia el arco oficial FIFA Futsal (3.00m x 2.00m) con dispersión por fatiga/stats
 static func evaluar_balistica_swipe_penal(
 	pos_balon: Vector3,
 	pos_centro_arco: Vector3,
@@ -3350,9 +3373,10 @@ static func evaluar_balistica_swipe_penal(
 	p_inicio_2d: Vector2,
 	p_actual_2d: Vector2,
 	duracion_swipe_s: float,
-	curvatura_norm: float = 0.0,
-	balon_ref: Balon3D = null,
-	ejecutor_ref: Jugador3D = null
+	_curvatura_norm: float = 0.0,
+	_balon_ref: Balon3D = null,
+	ejecutor_ref: Jugador3D = null,
+	aplicar_dispersion_real: bool = false
 ) -> Dictionary:
 	var u_lat_cam: Vector3 = Vector3(0.0, 0.0, 1.0)
 	if camara != null and is_instance_valid(camara):
@@ -3376,31 +3400,53 @@ static func evaluar_balistica_swipe_penal(
 
 	var delta_2d: Vector2 = p_actual_2d - p_inicio_2d
 	var avance_up_px: float = maxf(0.0, -delta_2d.y)
-	var ratio_lat: float = clampf(delta_2d.x / (semiancho_arco_px * 0.92), -1.10, 1.10)
-	var offset_lat_m: float = ratio_lat * 1.44
-	var ratio_alt: float = clampf((avance_up_px - 24.0) / (alto_swipe_max_px * 0.82), 0.0, 1.04)
-	var y_obj: float = clampf(lerpf(0.15, 1.92, ratio_alt), 0.15, 2.02)
+	var ratio_lat: float = clampf(delta_2d.x / (semiancho_arco_px * 0.90), -1.10, 1.10)
+	var offset_lat_m: float = 0.0
+	var col_txt: String = "CENTRO"
+	if absf(ratio_lat) < 0.26:
+		offset_lat_m = ratio_lat * 0.65
+		col_txt = "CENTRO"
+	else:
+		var signo_col: float = signf(ratio_lat)
+		var t_col: float = clampf((absf(ratio_lat) - 0.26) / 0.74, 0.0, 1.0)
+		offset_lat_m = signo_col * lerpf(0.96, 1.30, t_col)
+		col_txt = "IZQUIERDA" if delta_2d.x < 0.0 else "DERECHA"
+
+	var ratio_alt: float = clampf((avance_up_px - 20.0) / (alto_swipe_max_px * 0.80), 0.0, 1.0)
+	var y_obj: float = 0.40
+	var fila_txt: String = "ABAJO"
+	if ratio_alt >= 0.44:
+		y_obj = lerpf(1.38, 1.78, clampf((ratio_alt - 0.44) / 0.56, 0.0, 1.0))
+		fila_txt = "ARRIBA"
+	else:
+		y_obj = lerpf(0.20, 0.58, clampf(ratio_alt / 0.44, 0.0, 1.0))
+		fila_txt = "ABAJO"
+	var nombre_zona: String = col_txt + " " + fila_txt
+
+	if aplicar_dispersion_real:
+		var f_fin: float = ejecutor_ref.factor_stat(ejecutor_ref.finalizacion) if (ejecutor_ref != null and "finalizacion" in ejecutor_ref and ejecutor_ref.has_method("factor_stat")) else 0.72
+		var f_bp: float = ejecutor_ref.factor_stat(ejecutor_ref.balon_parado) if (ejecutor_ref != null and "balon_parado" in ejecutor_ref and ejecutor_ref.has_method("factor_stat")) else 0.70
+		var f_res: float = ejecutor_ref.factor_stat(ejecutor_ref.resistencia) if (ejecutor_ref != null and "resistencia" in ejecutor_ref and ejecutor_ref.has_method("factor_stat")) else 0.74
+		var fatiga: float = ejecutor_ref.obtener_factor_fatiga() if (ejecutor_ref != null and ejecutor_ref.has_method("obtener_factor_fatiga")) else 0.0
+		var err_base: float = (1.0 - (f_fin * 0.55 + f_bp * 0.45)) * 0.16
+		var err_fatiga: float = fatiga * lerpf(0.46, 0.20, f_res)
+		var sigma_z: float = err_base + err_fatiga
+		var sigma_y: float = (err_base + err_fatiga) * 0.72
+		offset_lat_m += randf_range(-sigma_z, sigma_z)
+		y_obj = maxf(0.14, y_obj + randf_range(-sigma_y * 0.50, sigma_y))
 
 	var vel_swipe_px_s: float = delta_2d.length() / maxf(0.06, duracion_swipe_s)
 	var vel_norm: float = clampf((vel_swipe_px_s - 180.0) / 1450.0, 0.0, 1.0)
 	var f_pot: float = ejecutor_ref.factor_stat(ejecutor_ref.potencia_tiro) if (ejecutor_ref != null and "potencia_tiro" in ejecutor_ref and ejecutor_ref.has_method("factor_stat")) else 0.72
-	var f_efecto: float = ejecutor_ref.factor_stat(ejecutor_ref.efecto) if (ejecutor_ref != null and "efecto" in ejecutor_ref and ejecutor_ref.has_method("factor_stat")) else 0.68
-	var rapidez: float = clampf(lerpf(17.2, 26.5, clampf(0.55 * clampf(ratio_alt, 0.0, 1.0) + 0.45 * vel_norm, 0.0, 1.0)) * lerpf(0.92, 1.06, f_pot), 16.5, 27.2)
+	var rapidez: float = clampf(lerpf(17.8, 26.8, clampf(0.55 * clampf(ratio_alt, 0.0, 1.0) + 0.45 * vel_norm, 0.0, 1.0)) * lerpf(0.92, 1.06, f_pot), 17.0, 27.5)
 
 	var punto_objetivo: Vector3 = pos_centro_arco + u_lat_cam * offset_lat_m + Vector3(0.0, y_obj, 0.0)
 	var dist_horiz: float = Vector2(punto_objetivo.x - pos_balon.x, punto_objetivo.z - pos_balon.z).length()
 	var t_vuelo: float = clampf(dist_horiz / maxf(1.0, rapidez), 0.22, 0.65)
 
-	var comba_ajustada: float = clampf(curvatura_norm * lerpf(0.82, 1.18, f_efecto), -0.85, 0.85)
-	var masa_b: float = balon_ref.mass if (balon_ref != null and balon_ref.mass > 0.05) else 0.43
-	var spin_b: float = balon_ref.factor_spin if balon_ref != null else 3.85
-	var lambda_b: float = balon_ref.lambda_decaimiento_magnus if (balon_ref != null and balon_ref.lambda_decaimiento_magnus > 0.1) else 2.85
-	var a0_lat: float = (spin_b / masa_b) * comba_ajustada
-	var deflexion_lat: float = (a0_lat * ((t_vuelo / lambda_b) - ((1.0 - exp(-lambda_b * t_vuelo)) / (lambda_b * lambda_b)))) if absf(comba_ajustada) > 0.06 else 0.0
-	var punto_salida: Vector3 = punto_objetivo - u_lat_cam * (deflexion_lat * 0.85)
-
-	var vx: float = (punto_salida.x - pos_balon.x) / t_vuelo
-	var vz: float = (punto_salida.z - pos_balon.z) / t_vuelo
+	var comba_ajustada: float = 0.0
+	var vx: float = (punto_objetivo.x - pos_balon.x) / t_vuelo
+	var vz: float = (punto_objetivo.z - pos_balon.z) / t_vuelo
 	var g_val: float = 9.8
 	var vy: float = (punto_objetivo.y - pos_balon.y) / t_vuelo + 0.5 * g_val * t_vuelo
 	var vel_vector: Vector3 = Vector3(vx, vy, vz)
@@ -3410,10 +3456,8 @@ static func evaluar_balistica_swipe_penal(
 	for i: int in range(num_muestras + 1):
 		var u: float = float(i) / float(num_muestras)
 		var t_m: float = t_vuelo * u
-		var def_m: float = (a0_lat * ((t_m / lambda_b) - ((1.0 - exp(-lambda_b * t_m)) / (lambda_b * lambda_b))) * 0.85) if absf(comba_ajustada) > 0.06 else 0.0
 		var y_m: float = maxf(0.14, pos_balon.y + vy * t_m - 0.5 * g_val * t_m * t_m)
-		var pt_base: Vector3 = Vector3(pos_balon.x + vx * t_m, y_m, pos_balon.z + vz * t_m)
-		puntos_3d.append(pt_base + u_lat_cam * def_m)
+		puntos_3d.append(Vector3(pos_balon.x + vx * t_m, y_m, pos_balon.z + vz * t_m))
 
 	return {
 		"vel_vector": vel_vector,
@@ -3424,22 +3468,24 @@ static func evaluar_balistica_swipe_penal(
 		"y_objetivo": y_obj,
 		"z_objetivo": punto_objetivo.z,
 		"t_vuelo": t_vuelo,
+		"nombre_zona": nombre_zona,
 		"puntos_3d": puntos_3d
 	}
 
 
-## Renderiza el haz cian #20E8C8 sólido con perspectiva 3D desde el balón hasta el punto objetivo del arco
+## Renderiza cinta plana turquesa-menta #16E0AF que se estrecha y desvanece hacia la punta
 static func dibujar_haz_penal_2d(canvas: Control, camara: Camera3D, puntos_3d: PackedVector3Array, u_lat_cam: Vector3) -> void:
 	if canvas == null or camara == null or not is_instance_valid(camara) or puntos_3d.size() < 2:
 		return
 	var pts_centro: PackedVector2Array = PackedVector2Array()
 	var pts_izq: PackedVector2Array = PackedVector2Array()
 	var pts_der: PackedVector2Array = PackedVector2Array()
+	var ratios_u: Array[float] = []
 	var n_pts: int = puntos_3d.size()
 	for i: int in range(n_pts):
 		var pt: Vector3 = puntos_3d[i]
 		var u: float = float(i) / float(n_pts - 1)
-		var ancho_m: float = lerpf(0.062, 0.095, u)
+		var ancho_m: float = lerpf(0.092, 0.016, u)
 		var pt_l: Vector3 = pt - u_lat_cam * ancho_m
 		var pt_r: Vector3 = pt + u_lat_cam * ancho_m
 		if camara.is_position_behind(pt) or camara.is_position_behind(pt_l) or camara.is_position_behind(pt_r):
@@ -3447,13 +3493,17 @@ static func dibujar_haz_penal_2d(canvas: Control, camara: Camera3D, puntos_3d: P
 		pts_centro.append(camara.unproject_position(pt))
 		pts_izq.append(camara.unproject_position(pt_l))
 		pts_der.append(camara.unproject_position(pt_r))
+		ratios_u.append(u)
 
 	if pts_centro.size() < 2:
 		return
 
-	var col_haz: Color = Color(0.125, 0.91, 0.78, 0.56)
-	var col_espina: Color = Color(0.68, 1.0, 0.96, 0.90)
 	for i: int in range(pts_centro.size() - 1):
+		var u_mid: float = (ratios_u[i] + ratios_u[i + 1]) * 0.5
+		var alpha_seg: float = 0.78 * (1.0 - pow(u_mid, 1.65))
+		var alpha_espina: float = 0.60 * (1.0 - pow(u_mid, 1.85))
+		var col_haz: Color = Color(0.086, 0.878, 0.686, clampf(alpha_seg, 0.0, 1.0))
+		var col_espina: Color = Color(0.68, 1.0, 0.92, clampf(alpha_espina, 0.0, 1.0))
 		var trap: PackedVector2Array = PackedVector2Array([
 			pts_izq[i],
 			pts_der[i],
@@ -3461,7 +3511,36 @@ static func dibujar_haz_penal_2d(canvas: Control, camara: Camera3D, puntos_3d: P
 			pts_izq[i + 1]
 		])
 		canvas.draw_colored_polygon(trap, col_haz)
-	canvas.draw_polyline(pts_centro, col_espina, 2.6, true)
+		canvas.draw_line(pts_centro[i], pts_centro[i + 1], col_espina, lerpf(2.8, 1.0, u_mid), true)
+
+
+## Dibuja guía horizontal blanca traslúcida ◄──► ante los pies del arquero durante el penal
+static func dibujar_guia_arquero_penal_2d(canvas: Control, camara: Camera3D, portero: Jugador3D, signo_pantalla: float) -> void:
+	if canvas == null or camara == null or not is_instance_valid(camara) or portero == null or not is_instance_valid(portero):
+		return
+	var u_lat: Vector3 = Vector3(0.0, 0.0, 1.0)
+	var lat_c: Vector3 = camara.global_transform.basis.x
+	lat_c.y = 0.0
+	if lat_c.length_squared() > 0.001:
+		u_lat = lat_c.normalized()
+	var p_centro: Vector3 = portero.global_position + Vector3(0.0, 0.16, 0.0)
+	var p_izq: Vector3 = p_centro - u_lat * 1.18
+	var p_der: Vector3 = p_centro + u_lat * 1.18
+	if camara.is_position_behind(p_centro) or camara.is_position_behind(p_izq) or camara.is_position_behind(p_der):
+		return
+	var c_2d: Vector2 = camara.unproject_position(p_centro)
+	var l_2d: Vector2 = camara.unproject_position(p_izq)
+	var r_2d: Vector2 = camara.unproject_position(p_der)
+	var col_base: Color = Color(0.94, 0.97, 1.0, 0.44)
+	var col_act: Color = Color(0.75, 1.0, 0.94, 0.92)
+	var col_izq: Color = col_act if signo_pantalla < -0.1 else col_base
+	var col_der: Color = col_act if signo_pantalla > 0.1 else col_base
+	canvas.draw_line(l_2d, c_2d, col_izq, 3.2 if signo_pantalla < -0.1 else 2.2, true)
+	canvas.draw_line(c_2d, r_2d, col_der, 3.2 if signo_pantalla > 0.1 else 2.2, true)
+	var dir_lr: Vector2 = (r_2d - l_2d).normalized()
+	var perp: Vector2 = Vector2(-dir_lr.y, dir_lr.x)
+	canvas.draw_polyline(PackedVector2Array([l_2d + dir_lr * 10.0 - perp * 7.0, l_2d, l_2d + dir_lr * 10.0 + perp * 7.0]), col_izq, 2.4, true)
+	canvas.draw_polyline(PackedVector2Array([r_2d - dir_lr * 10.0 - perp * 7.0, r_2d, r_2d - dir_lr * 10.0 + perp * 7.0]), col_der, 2.4, true)
 
 
 ## Mapeo 1:1 WYSIWYG del swipe de pantalla del usuario a dirección Z y altura de estirada del arquero
