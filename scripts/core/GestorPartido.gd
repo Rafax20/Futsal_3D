@@ -107,6 +107,7 @@ var _duracion_penal_ia_carrera: float = 0.92
 var _pos_ini_carrera_penal_ia: Vector3 = Vector3.ZERO
 var _pos_fin_carrera_penal_ia: Vector3 = Vector3.ZERO
 var _impulso_penal_ia: Vector3 = Vector3.ZERO
+var _y_penal_ia: float = 0.85
 var _penal_ia_lanzador: Jugador3D = null
 var _penal_ia_pie_apoyo_notificado: bool = false
 
@@ -573,6 +574,7 @@ func iniciar_entrada_equipos() -> void:
 		if j and is_instance_valid(j):
 			j.finalizar_entrada_cancha()
 	
+	_restaurar_estamina_jugadores(false)
 	_emitir_anuncio_hud("¡PITAZO INICIAL!")
 	iniciar_saque_centro(0)
 
@@ -1969,6 +1971,7 @@ func iniciar_tiro_penal(equipo_ejecutor: int) -> void:
 			_pos_fin_carrera_penal_ia = pos_balon_plana - dir_arco * 0.40 - vec_derecha_p * 0.16
 			var z_obj_ia: float = randf_range(-1.32, 1.32)
 			var y_obj_ia: float = lerpf(0.24, 1.80, randf())
+			_y_penal_ia = y_obj_ia
 			var rapidez_ia: float = randf_range(19.5, 25.0)
 			var obj_arco_ia: Vector3 = Vector3(-20.0, y_obj_ia, z_obj_ia)
 			var dist_h_ia: float = Vector2(obj_arco_ia.x - _pos_saque.x, obj_arco_ia.z - _pos_saque.z).length()
@@ -2049,7 +2052,7 @@ func _procesar_penal_ia(delta: float) -> void:
 		_penal_ia_pie_apoyo_notificado = true
 		var hud_p: HUDPartido = _obtener_hud_partido()
 		if hud_p != null and hud_p.touch_controls != null and hud_p.touch_controls.has_method("notificar_pie_apoyo_penal_rival"):
-			hud_p.touch_controls.notificar_pie_apoyo_penal_rival()
+			hud_p.touch_controls.notificar_pie_apoyo_penal_rival(_y_penal_ia)
 
 	if progreso >= 1.0:
 		_ejecutar_impacto_penal_ia()
@@ -2176,6 +2179,17 @@ func _ejecutar_pausa_tiempo_muerto(equipo_solicitante: int) -> void:
 # 6. CAMBIO DE PERIODO (FIN DEL 1ER TIEMPO -> 2DO TIEMPO) Y GOL
 # ==============================================================================
 
+func _restaurar_estamina_jugadores(solo_descanso: bool = false) -> void:
+	var todos: Array[Node] = get_tree().get_nodes_in_group("jugadores_futsal")
+	for n: Node in todos:
+		var j: Jugador3D = n as Jugador3D
+		if j != null and is_instance_valid(j):
+			if solo_descanso:
+				j.establecer_estamina(j.estamina_actual + 22.0)
+			else:
+				j.establecer_estamina(100.0)
+
+
 func _on_fin_primer_tiempo() -> void:
 	_esperando_toque = false
 	_cambiar_estado(EstadoPartido.TIEMPO_MUERTO)
@@ -2192,6 +2206,7 @@ func _on_fin_primer_tiempo() -> void:
 	
 	await get_tree().create_timer(2.2).timeout
 	
+	_restaurar_estamina_jugadores(true)
 	if GameManager:
 		GameManager.iniciar_segundo_tiempo()
 	
