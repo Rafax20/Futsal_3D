@@ -187,6 +187,14 @@ var _ultimo_tap_izq_s: float = -10.0
 var _ultimo_tap_izq_pos: Vector2 = Vector2.ZERO
 var _joy_t_bajo_umbral_s: float = 0.0
 var _joy_ultima_magnitud: float = 0.0
+var _joy_flick_reciente_dir: Vector2 = Vector2.ZERO
+var _joy_flick_reciente_s: float = -10.0
+var _joy_prev_flick_dir: Vector2 = Vector2.ZERO
+var _joy_prev_flick_s: float = -10.0
+var _joy_dir_estable_previa: Vector2 = Vector2.ZERO
+var _pasador_ventana_pared: Jugador3D = null
+var _dir_pase_ventana_pared: Vector2 = Vector2.ZERO
+var _tiempo_fin_ventana_pared_s: float = -10.0
 
 # Carga de potencia progresiva
 var _accion_cargando: String = "" # "TIRO", "PASE", "HUECO"
@@ -570,15 +578,18 @@ func _dibujar_guias_juego_abierto() -> void:
 			var pt_cab_def: Vector3 = sig_def.global_position + Vector3(0.0, 2.18, 0.0)
 			if not camara.is_position_behind(pt_cab_def):
 				_dibujar_cursor_triangulo_invertido(camara.unproject_position(pt_cab_def), Color(0.90, 0.96, 1.0, 0.78), 0.95)
-	elif not rec_marcado:
+	else:
 		var locales: Array[Node] = get_tree().get_nodes_in_group("equipo_local")
 		for n_loc: Node in locales:
 			var comp_loc: Jugador3D = n_loc as Jugador3D
 			if comp_loc != null and is_instance_valid(comp_loc) and comp_loc != jugador and not comp_loc.esta_expulsado and comp_loc.posicion_tactica != "PORTERO":
 				if comp_loc._t_desmarque_ofensivo > 0.0:
+					if rec_marcado and comp_loc == _linea_ejecutada_receptor:
+						continue
 					var pt_cab_dm: Vector3 = comp_loc.global_position + Vector3(0.0, 2.18, 0.0)
 					if not camara.is_position_behind(pt_cab_dm):
-						_dibujar_cursor_triangulo_invertido(camara.unproject_position(pt_cab_dm), Color(0.86, 0.89, 0.90, 0.72), 0.90)
+						var col_dm: Color = Color(0.62, 0.96, 0.94, 0.88) if comp_loc._es_desmarque_quiebre_curvo else Color(0.86, 0.89, 0.90, 0.82)
+						_dibujar_cursor_triangulo_invertido(camara.unproject_position(pt_cab_dm), col_dm, 0.94)
 					break
 
 	if _modo_corner_activo and _mostrar_diana_volta_corner:
@@ -1595,10 +1606,15 @@ func _evaluar_doble_toque_parada_rapida(pos_pantalla: Vector2) -> void:
 	)
 	if es_segundo_tap:
 		var jug_parada: Jugador3D = obtener_jugador_activo()
-		if jug_parada != null and is_instance_valid(jug_parada) and jug_parada.tiene_posesion and not jug_parada.tiene_balon_en_manos and not jug_parada._en_posicion_saque:
-			jug_parada.ejecutar_parada_rapida()
-			_ultimo_tap_izq_s = -10.0
-			return
+		if jug_parada != null and is_instance_valid(jug_parada):
+			if jug_parada.tiene_posesion and not jug_parada.tiene_balon_en_manos and not jug_parada._en_posicion_saque:
+				jug_parada.ejecutar_parada_rapida()
+				_ultimo_tap_izq_s = -10.0
+				return
+			elif jug_parada.esta_recibiendo_pase_propio():
+				jug_parada.pre_cargar_pisada_control()
+				_ultimo_tap_izq_s = -10.0
+				return
 	_ultimo_tap_izq_s = ahora_s
 	_ultimo_tap_izq_pos = pos_pantalla
 
@@ -1918,6 +1934,16 @@ func _actualizar_swipe_pase(pos_actual: Vector2) -> void:
 	_resaltar_indicadores_swipe_pase(_gesto_pase_detectado)
 
 
+func _activar_pase_y_corre(pasador: Jugador3D, dir_2d: Vector2, es_quiebre: bool) -> void:
+	if pasador == null or not is_instance_valid(pasador) or pasador.posicion_tactica == "PORTERO":
+		return
+	var dir_3d: Vector3 = Vector3(dir_2d.x, 0.0, dir_2d.y)
+	pasador.iniciar_pasa_y_corre(dir_3d, es_quiebre)
+	pasador._emitir_anuncio_hud("¡PASE Y CARRERA (QUIEBRE)!" if es_quiebre else "¡PASE Y CORRE (PARED)!")
+	_pasador_ventana_pared = null
+	_tiempo_fin_ventana_pared_s = -10.0
+
+
 func _finalizar_toque_pase() -> void:
 	_pase_touch_id = -1
 	_animar_boton_presionado(btn_pase, false)
@@ -1948,9 +1974,22 @@ func _finalizar_toque_pase() -> void:
 			pase_solicitado.emit(pot, tipo_pase_final)
 			return
 		var jugador: Jugador3D = obtener_jugador_activo()
+		var tenia_posesion_al_soltar: bool = (jugador != null and is_instance_valid(jugador) and (jugador.tiene_posesion or jugador._en_posicion_saque))
+		var dir_pase_2d: Vector2 = _direccion_joystick_actual.normalized() if _direccion_joystick_actual.length_squared() > 0.04 else Vector2(1.0, 0.0)
 		if jugador and is_instance_valid(jugador):
 			jugador.accion_pase_presionada(pot, tipo_pase_final)
 		pase_solicitado.emit(pot, tipo_pase_final)
+		if tenia_posesion_al_soltar and jugador != null and is_instance_valid(jugador) and not jugador.tiene_posesion and jugador.posicion_tactica != "PORTERO":
+			var ahora_s_pase: float = float(Time.get_ticks_msec()) * 0.001
+			if _joy_lb_down:
+				_activar_pase_y_corre(jugador, dir_pase_2d, absf(dir_pase_2d.y) > 0.35)
+			elif (ahora_s_pase - _joy_flick_reciente_s) <= 0.28:
+				var es_quiebre_pre: bool = (_joy_flick_reciente_s - _joy_prev_flick_s) <= 0.35 and _joy_flick_reciente_dir.dot(_joy_prev_flick_dir) < 0.78
+				_activar_pase_y_corre(jugador, _joy_flick_reciente_dir if es_quiebre_pre else dir_pase_2d, es_quiebre_pre)
+			else:
+				_pasador_ventana_pared = jugador
+				_dir_pase_ventana_pared = dir_pase_2d
+				_tiempo_fin_ventana_pared_s = ahora_s_pase + 0.32
 
 
 func _iniciar_toque_hueco(touch_idx: int, pos_inicial: Vector2) -> void:
@@ -2064,9 +2103,16 @@ func _iniciar_toque_sprint(touch_idx: int, pos_inicial: Vector2) -> void:
 	_animar_boton_presionado(btn_sprint, true)
 	var ahora_s: float = float(Time.get_ticks_msec()) * 0.001
 	var jugador: Jugador3D = obtener_jugador_activo()
-	if not _modo_defensivo_actual and (ahora_s - _ultimo_tap_sprint_s) <= 0.30:
-		if jugador and is_instance_valid(jugador) and jugador.tiene_posesion:
-			jugador.ejecutar_toque_certero()
+	if not _modo_defensivo_actual and (ahora_s - _ultimo_tap_sprint_s) <= 0.32:
+		if jugador and is_instance_valid(jugador):
+			var dir_joy_3d: Vector3 = Vector3(_direccion_joystick_actual.x, 0.0, _direccion_joystick_actual.y)
+			if jugador.tiene_posesion:
+				if jugador.hay_rival_cercano_regate(2.65) != null:
+					jugador.ejecutar_regate_quiebre(dir_joy_3d)
+				else:
+					jugador.ejecutar_toque_certero(dir_joy_3d)
+			elif jugador.esta_recibiendo_pase_propio():
+				jugador.activar_amago_dejar_correr()
 	_ultimo_tap_sprint_s = ahora_s
 	if jugador and is_instance_valid(jugador):
 		jugador.establecer_sprint_y_presion(true, _modo_defensivo_actual)
@@ -2520,10 +2566,28 @@ func _actualizar_pomo(pos_local: Vector2) -> void:
 	var ahora_s: float = float(Time.get_ticks_msec()) * 0.001
 	if mag_actual < 0.42:
 		_joy_t_bajo_umbral_s = ahora_s
-	elif _joy_ultima_magnitud < 0.42 and mag_actual >= 0.88 and (ahora_s - _joy_t_bajo_umbral_s) <= 0.16 and not _modo_defensivo_actual:
-		var jug_tc: Jugador3D = obtener_jugador_activo()
-		if jug_tc != null and is_instance_valid(jug_tc) and jug_tc.tiene_posesion and jug_tc.sprint_activo:
-			jug_tc.ejecutar_toque_certero(Vector3(direccion_normalizada.x, 0.0, direccion_normalizada.y))
+	else:
+		var dir_norm_flick: Vector2 = direccion_normalizada.normalized()
+		var hubo_flick_centro: bool = (_joy_ultima_magnitud < 0.42 and mag_actual >= 0.82 and (ahora_s - _joy_t_bajo_umbral_s) <= 0.18)
+		var hubo_flick_angular: bool = (mag_actual >= 0.84 and _joy_dir_estable_previa.length_squared() > 0.5 and dir_norm_flick.dot(_joy_dir_estable_previa) < 0.35)
+		if hubo_flick_centro:
+			_joy_prev_flick_dir = _joy_flick_reciente_dir
+			_joy_prev_flick_s = _joy_flick_reciente_s
+			_joy_flick_reciente_dir = dir_norm_flick
+			_joy_flick_reciente_s = ahora_s
+			if ahora_s <= _tiempo_fin_ventana_pared_s and _pasador_ventana_pared != null and is_instance_valid(_pasador_ventana_pared):
+				var dot_pase: float = dir_norm_flick.dot(_dir_pase_ventana_pared) if _dir_pase_ventana_pared.length_squared() > 0.01 else 1.0
+				_activar_pase_y_corre(_pasador_ventana_pared, dir_norm_flick, dot_pase < 0.78)
+		if (hubo_flick_centro or hubo_flick_angular) and not _modo_defensivo_actual:
+			var jug_tc: Jugador3D = obtener_jugador_activo()
+			if jug_tc != null and is_instance_valid(jug_tc) and jug_tc.tiene_posesion and jug_tc.sprint_activo:
+				var dir_quiebre_3d: Vector3 = Vector3(dir_norm_flick.x, 0.0, dir_norm_flick.y)
+				if hubo_flick_angular and jug_tc.hay_rival_cercano_regate(2.5) != null:
+					jug_tc.ejecutar_regate_quiebre(dir_quiebre_3d)
+				elif hubo_flick_centro:
+					jug_tc.ejecutar_toque_certero(dir_quiebre_3d)
+		if mag_actual >= 0.72:
+			_joy_dir_estable_previa = _joy_dir_estable_previa.lerp(dir_norm_flick, 0.25).normalized() if _joy_dir_estable_previa.length_squared() > 0.1 else dir_norm_flick
 	_joy_ultima_magnitud = mag_actual
 	
 	_direccion_joystick_actual = direccion_normalizada
@@ -2537,6 +2601,7 @@ func _soltar_joystick() -> void:
 	_tocando_joystick = false
 	_joystick_touch_id = -1
 	_joy_ultima_magnitud = 0.0
+	_joy_dir_estable_previa = Vector2.ZERO
 	_joy_t_bajo_umbral_s = float(Time.get_ticks_msec()) * 0.001
 	_direccion_joystick_actual = Vector2.ZERO
 	joystick_movido.emit(Vector2.ZERO)
