@@ -184,3 +184,50 @@ Este archivo almacena las lecciones técnicas críticas aprendidas durante el de
   1. `CamaraTransmision` mantiene `BROADCAST` en `SAQUE_ESQUINA` (`regresar_a_broadcast(0.45)`) sin afectar `TIRO_LIBRE` / `TIRO_PENAL`. Tanto `ModoHUD.CORNER` en `TouchControls` como `EntrenamientoCorner` permanecen en cámara de transmisión con joystick moviendo la diana amarilla en piso (`_dibujar_diana_volta_piso_2d()`), ejecutando pase raso en `PASE` o bombeado parabólico hacia la retícula (`_ejecutar_lob_volta_corner()`) con `PASE ▲` / `HUECO ▲`. `GestorPartido._configurar_posicionamiento_corner()` y `EntrenamientoCorner` aplican coreografías reales de `VOLEA_EXTERIOR`, `BLOQUEO_PRIMER_PALO` y `SEGUNDO_PALO`.
   2. En `Jugador3D`, la IA defensiva (`_obtener_ancla_zonal_rol()`, `_calcular_posicion_marcaje_defensivo()`, `_comportamiento_defensa_rival()` y `_comportamiento_defensa_local()`) aplica bloque compacto (`7.5–9.0 m`) con cierre de ala opuesta en lado débil, `Sombra de Pase` (`52%`), jockey con sesgo interior (`-signf(P.z) * 0.45`) y robo paciente (`dist < 1.08`), y permuta automática (`+3.2` de penalización si el defensor fue superado tras el balón con repliegue al embudo central).
   3. La IA ofensiva (`_calcular_posicion_desmarque_ofensivo()`, `_obtener_ancla_zonal_rol()`) acerca apoyos en triángulo (`4.6–6.5 m`) si el portador sufre presión (`> 0.45`), evita quedar oculta detrás de rivales desplazándose perpendicularmente (`1.25 m` de pasillo) y cicla cortes al segundo palo con reciclaje a `11.2 m`.
+
+---
+
+## [2026-12-06] Bloque 1: Fix de reinicio de Tiro Libre tras contraataque/despeje y red dinámica GLES3 estilo eFootball
+- **Fecha:** `2026-12-06`
+- **Archivos afectados:** `scripts/EntrenamientoTiroLibre.gd`, `scenes/Porteria3D.tscn`, `shaders/red_futsal.gdshader`, `scripts/Porteria3D.gd`, `scripts/Balon3D.gd`
+- **Causa raíz / Contexto:**
+  1. En `EntrenamientoTiroLibre.gd`, durante `LIVE_PLAY` tras un disparo bloqueado o contraataque rival, el arco izquierdo (`PorteriaIzquierda/GoalTrigger`) no estaba conectado ni se reiniciaba al cruzar `pos_b.x <= -19.95` o despejar más allá de `pos_b.x < -2.5`; además cada pase entre rivales reiniciaba el temporizador de posesión defensiva y dejaba visibles `banner_resultado` y `label_guia_swipe`.
+  2. La malla trasera/superior/lateral de `Porteria3D.tscn` usaba `QuadMesh` de baja subdivisión sin desplazamiento de vértices al impacto.
+- **Regla permanente (Receta):**
+  1. Conectar `$PorteriaIzquierda/GoalTrigger` a `_on_area_gol_izquierda_body_entered()`, manejar `not es_arco_derecho` en `_on_balon_gol_detectado()`, detectar cruce a portería izquierda (`pos_b.x <= -19.95`) y despeje rival a campo local (`pos_b.x < -2.5`), aplicar tope duro `TIEMPO_MAX_LIVE_PLAY_S = 9.0` con decaimiento gradual de `_tiempo_posesion_defensiva` en balón suelto, y auto-ocultar carteles tras `_tiempo_banner_vivo = 2.2`.
+  2. Subdividir mallas de red en `Porteria3D.tscn` (`18×12`, `16×8`, `10×12`) y calcular en `shaders/red_futsal.gdshader` (GLSL puro, sin tipos GDScript) bolsa y onda amortiguada anclada al marco (`pin_frente * pin_suelo`) disparada desde `Porteria3D.registrar_impacto_red()` y `Balon3D._notificar_impacto_visual_red()`.
+
+---
+
+## [2026-12-06] Bloque 2: UI táctica en arco y tarjetas de Tiro Libre estilo eFootball Mobile
+- **Fecha:** `2026-12-06`
+- **Archivos afectados:** `scenes/ui/TouchControls.tscn`, `scenes/ui/HUDPartido.tscn`, `scripts/ui/TouchControls.gd`, `scenes/EntrenamientoTiroLibre.tscn`, `scripts/EntrenamientoTiroLibre.gd`, `scripts/core/GestorPartido.gd`
+- **Causa raíz / Contexto:**
+  1. `HUDPartido.tscn` duplica los controles táctiles bajo `MargenControles` en lugar de instanciar `TouchControls.tscn`, por lo que cambios de tamaño/posición debían sincronizarse en ambas escenas y en estilos programáticos de `TouchControls.gd`.
+  2. Los botones auxiliares de Tiro Libre usaban fondos oscuros en lugar del esquema blanco sólido `#FFFFFF` / texto `#0A6EBD` / botón azul-cian `Confirmar   >` de eFootball Mobile.
+- **Regla permanente (Receta):**
+  1. Mantener siempre sincronizadas `scenes/ui/TouchControls.tscn` y `scenes/ui/HUDPartido.tscn` con botones circulares verde oscuro en arco (`Disparo` 112×112, `Pase pr.` 110×110, `Pase` 112×112, `Esprintar` 122×122), etiquetas de Defensa (`Cambiar`, `Apretar`, `Entrada`, `Esprintar\nY Presión`) y biseles/arcos `draw_arc` en `TouchControls._dibujar_aros_y_muescas_efootball()`.
+  2. Aplicar tarjetas blancas redondeadas (`Elegir lanzador`, `Cambio de posición`, `Cambiar vista`, botón `Confirmar   >`) tanto en `EntrenamientoTiroLibre` como en `ContenedorAuxTiroLibre` de partido (`TouchControls.gd` + `GestorPartido.cambiar_lanzador_tiro_libre()`), restaurando los estilos de Ataque al pulsar `Confirmar` o conmutar vista.
+
+---
+
+## [2026-12-06] Bloque 3: Reglamento oficial FIFA Futsal (Tiro Indirecto, Arco 6m Radial, 5 Infracciones del Portero y Doble Penalti)
+- **Fecha:** `2026-12-06`
+- **Archivos afectados:** `scripts/Balon3D.gd`, `scripts/visual/FiguraArbitro3D.gd`, `scripts/Portero.gd`, `scripts/core/GestorPartido.gd`, `scripts/Jugador3D.gd`
+- **Causa raíz / Contexto:**
+  1. `Balon3D._evaluar_cruce_plano_meta()` y `es_gol_valido_posicional()` filtraban temprano goles indirectos (`not es_gol_valido_reglamentario()`), impidiendo que `GestorPartido.validar_y_procesar_gol()` concediera Saque de Meta en tiros indirectos o Saque de Esquina ante autogoles directos de saque; además `puede_ser_capturado_por()` bloqueaba en silencio el segundo toque del sacador sin pitar falta técnica y `soltar_posesion()` limpiaba `tiene_balon_en_manos`/`portador_actual` antes de `liberar_*()`.
+- **Regla permanente (Receta):**
+  1. `Balon3D` emite `infraccion_doble_toque_saque` vía `_procesar_interaccion_jugador()` cuando `en_saque_reglamentario and toques_en_jugada == 1 and tiempo_desde_saque > 0.36`, rastrea `portero_ya_jugo_sin_rival[0..1]`, `porteros_soltaron_manos_sin_toque[0..1]` y `proviene_de_saque_banda_equipo` (recibiendo `pasador = self` y llamando a `registrar_liberacion_manos_portero()` desde `Jugador3D`), y delega siempre la anulación reglamentaria del cruce de meta a `GestorPartido.validar_y_procesar_gol()`.
+  2. `GestorPartido.registrar_falta_indirecta()` NO suma falta acumulable, traslada radialmente infracciones dentro del área al borde exacto de 6m (`esta_dentro_area_6m()` / `calcular_punto_arco_6m_mas_cercano()`), muestra a `FiguraArbitro3D.aparecer_senal_tiro_indirecto()` con brazo derecho vertical sin tarjeta hasta el 2° toque, vigila los `4.0 s` del portero en mitad propia (`_actualizar_regla_4s_portero_en_juego()`, solo en partido oficial), concede córner en autogoles directos de saque y aplica en `DOBLE_PENALTI` prohibición de pase (`_es_doble_penalti_en_ejecucion()`) + amarilla y repetición si el portero achica `< 4.92 m`.
+  3. `Portero` valida manos prohibidas (`cesión pie`, `saque de banda compañero`, `doble contacto manual`) y 2° toque en mitad propia sin contacto rival; `Jugador3D` sanciona con Tiro Libre Indirecto la obstrucción al saque manual del portero.
+
+---
+
+## [2026-12-06] Bloque 4: Mecánicas de futsal vivo (Pase y corre, Quiebre y Pisadas de balón)
+- **Fecha:** `2026-12-06`
+- **Archivos afectados:** `scripts/Jugador3D.gd`, `scripts/ui/TouchControls.gd`
+- **Causa raíz / Contexto:**
+  1. `ejecutar_pase()` activaba el desmarque automáticamente sin distinguir entre *Pared* recta y *Pase y carrera (Quiebre)* diagonal por detrás del marcador, faltaba pre-carga de *Pisada de control* y *Amago de dejar correr* durante la recepción, y se requería diferenciar regate en espacio reducido (*Drible en una baldosa*) de cortes explosivos frente a rival (*La Croqueta* / *Pisada y recorte* / *Toque certero*).
+- **Regla permanente (Receta):**
+  1. `TouchControls` detecta historial de flicks del joystick izquierdo (`_joy_flick_reciente_*`, `_joy_prev_flick_*`) y ventana post-pase de `0.32 s` (`_tiempo_fin_ventana_pared_s` solo si `tenia_posesion_al_soltar`) o `LB + Pase` para disparar `Jugador3D.iniciar_pasa_y_corre(dir, es_quiebre_curvo)` (`Pared` recta vs. curva diagonal ciega con `_direccion_carrera_desmarque()`), manteniendo el cursor `▽` siempre dibujado sobre el corredor activo en `_dibujar_guias_juego_abierto()`.
+  2. Doble toque en sprint o flick angular en `TouchControls` activa `Jugador3D.ejecutar_regate_quiebre()` (`La Croqueta` lateral o `Pisada y recorte` de quiebre con destello blanco en anillo `_t_destello_quiebre_anillo`), `ejecutar_toque_certero()` en pista abierta o `activar_amago_dejar_correr()` durante recepción; doble toque en zona izquierda ejecuta `ejecutar_parada_rapida()` (*Pisada de control* con pose procedural de suela `_t_pose_pisada_suela`) o pre-carga `"PISADA_CONTROL"` vía `pre_cargar_pisada_control()`, mientras el trote lento aplica *Drible en una baldosa* (`0.38 m` de balón y `1.38×` agilidad de giro).

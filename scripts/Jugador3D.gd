@@ -468,6 +468,16 @@ var _dir_windup_inicial: Vector3 = Vector3.ZERO
 var _t_entrada_pie_visual: float = 0.0
 var _t_cooldown_entrada_pie: float = 0.0
 
+# Mecánicas de Futsal Vivo: Pase y Corre (Pared / Quiebre diagonal), Regates de Quiebre y Pisadas de Suela
+var _es_desmarque_quiebre_curvo: bool = false
+var _duracion_desmarque_total: float = 2.65
+var _signo_curva_desmarque: float = 1.0
+var _t_pose_pisada_suela: float = 0.0
+var _t_pose_croqueta: float = 0.0
+var _lado_croqueta: float = 1.0
+var _t_cooldown_regate_quiebre: float = 0.0
+var _t_destello_quiebre_anillo: float = 0.0
+
 
 func _ready() -> void:
 	if name.begins_with("Vis_"):
@@ -549,6 +559,9 @@ func _actualizar_indicador_control_visual() -> void:
 	if (_t_windup_accion > 0.0 and _windup_es_impresionante) or (_apretar_defensivo_activo and not tiene_posesion):
 		indicador_control.material_override = _mat_anillo_apretar
 		indicador_control.scale = Vector3(1.10, 1.0, 1.10)
+	elif _t_destello_quiebre_anillo > 0.0 or _t_impulso_toque_certero > 0.18:
+		indicador_control.material_override = _mat_anillo_sprint
+		indicador_control.scale = Vector3(1.16, 1.0, 1.16)
 	else:
 		indicador_control.material_override = _mat_anillo_sprint if sprint_activo else _mat_anillo_trote
 		indicador_control.scale = Vector3(1.06, 1.0, 1.06) if sprint_activo else Vector3.ONE
@@ -1787,6 +1800,16 @@ func _physics_process(delta: float) -> void:
 		_t_entrada_pie_visual = maxf(0.0, _t_entrada_pie_visual - delta)
 	if _t_cooldown_entrada_pie > 0.0:
 		_t_cooldown_entrada_pie = maxf(0.0, _t_cooldown_entrada_pie - delta)
+	if _t_pose_pisada_suela > 0.0:
+		_t_pose_pisada_suela = maxf(0.0, _t_pose_pisada_suela - delta)
+	if _t_pose_croqueta > 0.0:
+		_t_pose_croqueta = maxf(0.0, _t_pose_croqueta - delta)
+	if _t_cooldown_regate_quiebre > 0.0:
+		_t_cooldown_regate_quiebre = maxf(0.0, _t_cooldown_regate_quiebre - delta)
+	if _t_destello_quiebre_anillo > 0.0:
+		_t_destello_quiebre_anillo = maxf(0.0, _t_destello_quiebre_anillo - delta)
+		if _t_destello_quiebre_anillo <= 0.0:
+			_actualizar_indicador_control_visual()
 	
 	_procesar_windup_accion(delta)
 	_actualizar_estado()
@@ -2109,6 +2132,24 @@ func tomar_posesion(balon: Balon3D) -> void:
 	detener_carrera_espacio()
 	_limpiar_windup_accion()
 	_apretar_defensivo_activo = false
+	if tiene_buffer_primer_toque() and _buffer_accion_primer_toque == "AMAGO_DEJAR_CORRER" and posicion_tactica != "PORTERO":
+		_limpiar_buffer_primer_toque()
+		_t_bloqueo_recaptura = 0.32
+		var vel_b_plano: Vector3 = Vector3(balon.linear_velocity.x, 0.0, balon.linear_velocity.z)
+		var dir_amago: Vector3 = vel_b_plano.normalized() if vel_b_plano.length_squared() > 0.04 else -global_transform.basis.z
+		dir_amago.y = 0.0
+		dir_amago = dir_amago.normalized() if dir_amago.length_squared() > 0.01 else Vector3(1.0 if equipo == Equipo.LOCAL else -1.0, 0.0, 0.0)
+		rotation.y = atan2(-dir_amago.x, -dir_amago.z)
+		_direccion_deseada = dir_amago
+		sprint_activo = true
+		velocity = dir_amago * (obtener_velocidad_sprint_max() * 1.15)
+		_t_destello_quiebre_anillo = 0.32
+		if equipo == Equipo.LOCAL:
+			_asignar_control_a_este_jugador()
+			_emitir_anuncio_hud("¡DEJAR CORRER (AMAGO)!")
+		else:
+			_actualizar_indicador_control_visual()
+		return
 	_t_impulso_toque_certero = 0.0
 	_t_parada_rapida = 0.0
 	_balon_referencia = balon
@@ -2163,6 +2204,8 @@ func tomar_posesion(balon: Balon3D) -> void:
 			if es_remate_aereo and _balon_referencia != null and is_instance_valid(_balon_referencia):
 				_balon_referencia.global_position.y = clampf(y_balon_aereo, 0.25, 1.55)
 			ejecutar_tiro(pot_buf, sub_buf, true)
+		elif acc_buf == "PISADA_CONTROL":
+			ejecutar_parada_rapida()
 		return
 
 
@@ -2303,10 +2346,13 @@ func _gestionar_conduccion_y_robos(delta: float) -> void:
 	elif not _en_posicion_saque:
 		var rapidez_plana: float = Vector2(velocity.x, velocity.z).length()
 		var cerca_borde: bool = (absf(global_position.x) > 18.4 or absf(global_position.z) > 8.6)
+		var es_drible_baldosa: bool = (not sprint_activo and rapidez_plana < 3.6 and not cerca_borde)
 		var dist_adelanto: float = 0.55 if cerca_borde else (
-			0.44 if _t_parada_rapida > 0.0 else (
-				1.38 if _t_impulso_toque_certero > 0.0 else (
-					0.90 if (sprint_activo and rapidez_plana > 4.4) else 0.58
+			0.38 if (_t_pose_pisada_suela > 0.0 or _t_parada_rapida > 0.0 or es_drible_baldosa) else (
+				0.48 if _t_pose_croqueta > 0.0 else (
+					1.52 if _t_impulso_toque_certero > 0.0 else (
+						0.90 if (sprint_activo and rapidez_plana > 4.4) else 0.58
+					)
 				)
 			)
 		)
@@ -2316,7 +2362,10 @@ func _gestionar_conduccion_y_robos(delta: float) -> void:
 			frente_plano = frente_plano.normalized()
 		else:
 			frente_plano = Vector3(1.0 if equipo == Equipo.LOCAL else -1.0, 0.0, 0.0)
-		var pos_destino: Vector3 = global_position + frente_plano * dist_adelanto + Vector3(0.0, 0.25, 0.0)
+		var offset_croqueta: Vector3 = Vector3.ZERO
+		if _t_pose_croqueta > 0.0:
+			offset_croqueta = global_transform.basis.x * (_lado_croqueta * sin((_t_pose_croqueta / 0.28) * PI) * 0.34)
+		var pos_destino: Vector3 = global_position + frente_plano * dist_adelanto + offset_croqueta + Vector3(0.0, 0.25, 0.0)
 		pos_destino.x = clampf(pos_destino.x, -19.65, 19.65)
 		pos_destino.z = clampf(pos_destino.z, -9.65, 9.65)
 		_balon_referencia.conducir_hacia(pos_destino, delta, control_balon, self)
@@ -2725,22 +2774,112 @@ func ejecutar_toque_certero(dir_input: Vector3 = Vector3.ZERO) -> void:
 	rotation.y = atan2(-dir_impulso.x, -dir_impulso.z)
 	_direccion_deseada = dir_impulso
 	sprint_activo = true
-	velocity = dir_impulso * (obtener_velocidad_sprint_max() * 1.24)
-	_t_impulso_toque_certero = 0.36
+	velocity = dir_impulso * (obtener_velocidad_sprint_max() * 1.28)
+	_t_impulso_toque_certero = 0.38
 	_t_bloqueo_sprint_toque_certero = 0.72
 	_t_parada_rapida = 0.0
+	_t_destello_quiebre_anillo = 0.32
 	_tiempo_inmunidad_robo = maxf(_tiempo_inmunidad_robo, 0.28)
+	_actualizar_indicador_control_visual()
 	if equipo == Equipo.LOCAL:
 		_emitir_anuncio_hud("¡TOQUE CERTERO!")
 
 
-## Parada rápida (Trap & Face): frena la inercia de golpe, pega el balón al pie y perfila hacia el arco rival
+func hay_rival_cercano_regate(radio: float = 2.65) -> Jugador3D:
+	var grupo_riv: String = "equipo_visitante" if equipo == Equipo.LOCAL else "equipo_local"
+	var frente_p: Vector3 = -global_transform.basis.z
+	frente_p.y = 0.0
+	frente_p = frente_p.normalized() if frente_p.length_squared() > 0.01 else Vector3(1.0 if equipo == Equipo.LOCAL else -1.0, 0.0, 0.0)
+	var mejor_r: Jugador3D = null
+	var min_d: float = radio
+	for n: Node in get_tree().get_nodes_in_group(grupo_riv):
+		var r: Jugador3D = n as Jugador3D
+		if r == null or r.esta_expulsado or r.posicion_tactica == "PORTERO":
+			continue
+		var diff_r: Vector3 = r.global_position - global_position
+		diff_r.y = 0.0
+		var d: float = diff_r.length()
+		if d < min_d and d > 0.05 and frente_p.dot(diff_r.normalized()) > -0.25:
+			min_d = d
+			mejor_r = r
+	return mejor_r
+
+
+## Ejecuta un Quiebre rápido de futsal (La Croqueta lateral o Pisada y recorte de cambio brusco)
+func ejecutar_regate_quiebre(dir_corte: Vector3 = Vector3.ZERO) -> bool:
+	if not tiene_posesion or tiene_balon_en_manos or _en_posicion_saque or _congelado or _en_barrida or esta_expulsado:
+		return false
+	if _t_cooldown_regate_quiebre > 0.0:
+		return false
+
+	var frente_act: Vector3 = -global_transform.basis.z
+	frente_act.y = 0.0
+	frente_act = frente_act.normalized() if frente_act.length_squared() > 0.01 else Vector3(1.0 if equipo == Equipo.LOCAL else -1.0, 0.0, 0.0)
+
+	var dir_salida: Vector3 = dir_corte
+	dir_salida.y = 0.0
+	if dir_salida.length_squared() < 0.05:
+		dir_salida = _obtener_input_direccion_usuario()
+		dir_salida.y = 0.0
+	if dir_salida.length_squared() < 0.05:
+		var rival_cerca: Jugador3D = hay_rival_cercano_regate(2.85)
+		var lado_izq_vec: Vector3 = Vector3(frente_act.z, 0.0, -frente_act.x).normalized()
+		if rival_cerca != null:
+			var a_rival: Vector3 = (rival_cerca.global_position - global_position)
+			a_rival.y = 0.0
+			var signo_evasion: float = -1.0 if a_rival.dot(lado_izq_vec) >= 0.0 else 1.0
+			dir_salida = (frente_act * 0.55 + lado_izq_vec * signo_evasion * 0.85).normalized()
+		else:
+			dir_salida = (frente_act * 0.6 + lado_izq_vec * 0.8).normalized()
+	else:
+		dir_salida = dir_salida.normalized()
+
+	var alineacion: float = frente_act.dot(dir_salida)
+	var cruce_y: float = frente_act.x * dir_salida.z - frente_act.z * dir_salida.x
+	_lado_croqueta = 1.0 if cruce_y >= 0.0 else -1.0
+
+	if alineacion >= 0.15:
+		_t_pose_croqueta = 0.28
+		_t_pose_pisada_suela = 0.0
+		rotation.y = atan2(-dir_salida.x, -dir_salida.z)
+		_direccion_deseada = dir_salida
+		velocity = dir_salida * (obtener_velocidad_sprint_max() * 1.16)
+		_tiempo_inmunidad_robo = maxf(_tiempo_inmunidad_robo, 0.36)
+		if equipo == Equipo.LOCAL:
+			_emitir_anuncio_hud("¡LA CROQUETA!")
+	else:
+		_t_pose_pisada_suela = 0.26
+		_t_pose_croqueta = 0.0
+		rotation.y = atan2(-dir_salida.x, -dir_salida.z)
+		_direccion_deseada = dir_salida
+		velocity = dir_salida * (obtener_velocidad_sprint_max() * 1.12)
+		_tiempo_inmunidad_robo = maxf(_tiempo_inmunidad_robo, 0.38)
+		if equipo == Equipo.LOCAL:
+			_emitir_anuncio_hud("¡PISADA Y RECORTE!")
+
+	_t_cooldown_regate_quiebre = 0.58
+	_t_destello_quiebre_anillo = 0.34
+	_t_parada_rapida = 0.0
+	_t_impulso_toque_certero = 0.0
+	_actualizar_indicador_control_visual()
+
+	var grupo_riv_q: String = "equipo_visitante" if equipo == Equipo.LOCAL else "equipo_local"
+	for n_r: Node in get_tree().get_nodes_in_group(grupo_riv_q):
+		var def_r: Jugador3D = n_r as Jugador3D
+		if def_r != null and not def_r.esta_expulsado and global_position.distance_to(def_r.global_position) < 1.85:
+			def_r._cooldown_intento_robo = maxf(def_r._cooldown_intento_robo, 0.38)
+	return true
+
+
+## Pisada de control (Trap & Face): frena la inercia con la suela, clava el balón bajo el pie y perfila al arco rival
 func ejecutar_parada_rapida() -> void:
 	if not tiene_posesion or tiene_balon_en_manos or _en_posicion_saque or _congelado or _en_barrida or esta_expulsado:
 		return
-	velocity = Vector3(velocity.x * 0.12, velocity.y, velocity.z * 0.12)
+	velocity = Vector3(velocity.x * 0.08, velocity.y, velocity.z * 0.08)
 	_t_impulso_toque_certero = 0.0
-	_t_parada_rapida = 0.34
+	_t_pose_croqueta = 0.0
+	_t_parada_rapida = 0.38
+	_t_pose_pisada_suela = 0.42
 	var arco_x: float = 20.0 if equipo == Equipo.LOCAL else -20.0
 	var hacia_arco: Vector3 = Vector3(arco_x, 0.0, 0.0) - Vector3(global_position.x, 0.0, global_position.z)
 	if hacia_arco.length_squared() > 0.01:
@@ -2750,12 +2889,28 @@ func ejecutar_parada_rapida() -> void:
 		var frente_p: Vector3 = -global_transform.basis.z
 		frente_p.y = 0.0
 		if frente_p.length_squared() > 0.01:
-			var pos_trap: Vector3 = global_position + frente_p.normalized() * 0.44 + Vector3(0.0, 0.22, 0.0)
+			var pos_trap: Vector3 = global_position + frente_p.normalized() * 0.36 + Vector3(0.0, 0.145, 0.0)
 			pos_trap.x = clampf(pos_trap.x, -19.65, 19.65)
 			pos_trap.z = clampf(pos_trap.z, -9.65, 9.65)
-			_balon_referencia.global_position = _balon_referencia.global_position.lerp(pos_trap, 0.75)
+			_balon_referencia.global_position = _balon_referencia.global_position.lerp(pos_trap, 0.85)
 	if equipo == Equipo.LOCAL:
-		_emitir_anuncio_hud("PARADA RÁPIDA")
+		_emitir_anuncio_hud("¡PISADA DE CONTROL!")
+
+
+func pre_cargar_pisada_control() -> bool:
+	if not esta_recibiendo_pase_propio():
+		return false
+	_registrar_buffer_primer_toque("PISADA_CONTROL", 0.5, 0)
+	_t_expiracion_buffer_toque = 1.25
+	return true
+
+
+func activar_amago_dejar_correr() -> bool:
+	if not esta_recibiendo_pase_propio():
+		return false
+	_registrar_buffer_primer_toque("AMAGO_DEJAR_CORRER", 0.5, 0)
+	_t_expiracion_buffer_toque = 1.25
+	return true
 
 
 ## Entrada limpia de pie (Standing Tackle) sin ir al suelo ni sufrir recuperación larga
@@ -3166,9 +3321,9 @@ func ejecutar_pase(potencia: float = 0.5, tipo_pase: int = TipoPase.RASO, sin_wi
 		if gestor_sc and gestor_sc.has_method("notificar_toque_saque_centro"):
 			gestor_sc.notificar_toque_saque_centro()
 		
-		# Activar mecánica "Pasa y Corre" (Give-and-Go) antes de transferir el control al receptor
-		if era_controlado_local and mejor_companero.posicion_tactica != "PORTERO":
-			iniciar_pasa_y_corre(dir_intencion_joystick)
+		# Activar mecánica "Pasa y Corre" automáticamente en Pase Impresionante (en pase normal lo dispara TouchControls por flick)
+		if era_controlado_local and mejor_companero.posicion_tactica != "PORTERO" and tipo_pase == TipoPase.IMPRESIONANTE:
+			iniciar_pasa_y_corre(dir_intencion_joystick, false)
 		
 		# Transferir el foco y control de usuario de inmediato al receptor
 		if equipo == Equipo.LOCAL and es_controlado:
@@ -3239,7 +3394,7 @@ func sombrerito(potencia: float = 0.5) -> void:
 ## Activa el estado DESMARQUE_OFENSIVO durante 2.6s tras dar un pase:
 ## El pasador no frena ni vuelve a su ancla pasiva; ataca el espacio libre superando la línea del defensor
 ## más cercano y levanta la bandera es_opcion_de_pase = true con prioridad alta para cámara y asistencia.
-func iniciar_pasa_y_corre(dir_intencion: Vector3 = Vector3.ZERO) -> void:
+func iniciar_pasa_y_corre(dir_intencion: Vector3 = Vector3.ZERO, es_quiebre_curvo: bool = false) -> void:
 	if posicion_tactica == "PORTERO":
 		return
 	
@@ -3252,7 +3407,15 @@ func iniciar_pasa_y_corre(dir_intencion: Vector3 = Vector3.ZERO) -> void:
 			comp.es_opcion_de_pase = false
 			comp._t_desmarque_ofensivo = 0.0
 	
-	_t_desmarque_ofensivo = 2.65
+	_es_desmarque_quiebre_curvo = es_quiebre_curvo
+	_duracion_desmarque_total = 3.05 if es_quiebre_curvo else 2.65
+	if absf(dir_intencion.z) > 0.12:
+		_signo_curva_desmarque = signf(dir_intencion.z)
+	elif absf(global_position.z) > 1.2:
+		_signo_curva_desmarque = -signf(global_position.z)
+	else:
+		_signo_curva_desmarque = 1.0
+	_t_desmarque_ofensivo = _duracion_desmarque_total
 	es_opcion_de_pase = true
 	_estado = EstadoJugador.DESMARQUE_OFENSIVO
 	_estado_ia = EstadoIA.DESMARQUE_OFENSIVO
@@ -3281,18 +3444,22 @@ func _calcular_trayectoria_pasa_y_corre(dir_intencion: Vector3) -> Vector3:
 			def_mas_cercano = r
 	
 	# Superar la línea X del defensor más cercano rumbo a la portería rival
-	var x_objetivo: float = global_position.x + dir_ataque_x * 7.8
+	var avance_base_x: float = 9.2 if _es_desmarque_quiebre_curvo else 7.8
+	var extra_def_x: float = 3.2 if _es_desmarque_quiebre_curvo else 2.4
+	var x_objetivo: float = global_position.x + dir_ataque_x * avance_base_x
 	if def_mas_cercano != null:
 		if equipo == Equipo.LOCAL:
-			x_objetivo = maxf(x_objetivo, def_mas_cercano.global_position.x + 2.4)
+			x_objetivo = maxf(x_objetivo, def_mas_cercano.global_position.x + extra_def_x)
 		else:
-			x_objetivo = minf(x_objetivo, def_mas_cercano.global_position.x - 2.4)
+			x_objetivo = minf(x_objetivo, def_mas_cercano.global_position.x - extra_def_x)
 	x_objetivo = clampf(x_objetivo, -17.2, 17.2)
 	
-	# 2. Evaluar carriles candidatos (banda izquierda, centro de remate, banda derecha y dirección del joystick)
-	var z_intencion: float = global_position.z + (dir_intencion.z * 4.5 if dir_intencion.length_squared() > 0.04 else 0.0)
+	# 2. Evaluar carriles candidatos (diagonal a espalda del marcador en Quiebre o carril de pared)
+	var desplazamiento_z: float = (_signo_curva_desmarque * 4.8) if _es_desmarque_quiebre_curvo else (dir_intencion.z * 4.5 if dir_intencion.length_squared() > 0.04 else 0.0)
+	var z_intencion: float = global_position.z + desplazamiento_z
+	var z_seguro_quiebre: float = clampf(z_intencion, -8.0, 8.0)
 	var carriles_z: Array[float] = [
-		clampf(z_intencion, -7.8, 7.8),
+		z_seguro_quiebre,
 		clampf(global_position.z, -7.6, 7.6),
 		-5.6,
 		0.0,
@@ -3459,9 +3626,9 @@ func ejecutar_pase_hueco(potencia: float = 0.5, tipo_hueco: int = TipoHueco.FILT
 		if gestor_sc and gestor_sc.has_method("notificar_toque_saque_centro"):
 			gestor_sc.notificar_toque_saque_centro()
 		
-		# Activar "Pasa y Corre" en el pasador y ordenar al receptor atacar el punto filtrado.
-		if era_controlado_local:
-			iniciar_pasa_y_corre(dir_intencion_joystick)
+		# Activar "Pasa y Corre" automáticamente en Pase al Hueco Impresionante (en normal lo dispara TouchControls por flick)
+		if era_controlado_local and tipo_hueco == TipoHueco.IMPRESIONANTE:
+			iniciar_pasa_y_corre(dir_intencion_joystick, false)
 
 		companero.correr_al_espacio(p_destino, t_trayectoria + 0.70)
 
@@ -4753,6 +4920,15 @@ func _calcular_posicion_desmarque_ofensivo(pos_balon: Vector3, es_equipo_local: 
 
 
 ## Apoyo ofensivo y desmarque del equipo visitante (CPU en ataque)
+func _direccion_carrera_desmarque(delta_run: Vector3) -> Vector3:
+	var dir_run: Vector3 = delta_run.normalized()
+	if _es_desmarque_quiebre_curvo and _duracion_desmarque_total > 0.1:
+		var prog_q: float = 1.0 - clampf(_t_desmarque_ofensivo / _duracion_desmarque_total, 0.0, 1.0)
+		var perp_q: Vector3 = Vector3(-dir_run.z, 0.0, dir_run.x) * _signo_curva_desmarque
+		dir_run = (dir_run + perp_q * sin(prog_q * PI) * 0.46).normalized()
+	return dir_run
+
+
 func _comportamiento_apoyo_ofensivo_rival(pos_balon: Vector3, _balon: Balon3D) -> void:
 	if _t_desmarque_ofensivo > 0.0:
 		_estado_ia = EstadoIA.DESMARQUE_OFENSIVO
@@ -4760,7 +4936,7 @@ func _comportamiento_apoyo_ofensivo_rival(pos_balon: Vector3, _balon: Balon3D) -
 		var delta_run: Vector3 = _objetivo_desmarque_ofensivo - global_position
 		delta_run.y = 0.0
 		if delta_run.length() > 0.35:
-			_direccion_deseada = delta_run.normalized()
+			_direccion_deseada = _direccion_carrera_desmarque(delta_run)
 			sprint_activo = true
 		else:
 			_direccion_deseada = Vector3(-1.0, 0.0, 0.0)
@@ -4818,7 +4994,7 @@ func _comportamiento_ataque_local(pos_balon: Vector3, _balon: Balon3D) -> void:
 		var delta_run: Vector3 = pos_meta_run - global_position
 		delta_run.y = 0.0
 		if delta_run.length() > 0.38:
-			_direccion_deseada = delta_run.normalized()
+			_direccion_deseada = _direccion_carrera_desmarque(delta_run)
 			sprint_activo = true
 		else:
 			# Si alcanza el primer punto antes de que termine el temporizador, perfilarse hacia el arco rival sin regresar al ancla
@@ -5242,6 +5418,8 @@ func _aplicar_movimiento(delta: float) -> void:
 					if dir_bj.length_squared() > 0.04:
 						angulo_objetivo = atan2(-dir_bj.x, -dir_bj.z)
 			var giro_efectivo: float = lerpf(12.0, 22.0, factor_stat(drible)) if tiene_posesion else (velocidad_giro * 1.25 if _apretar_defensivo_activo else velocidad_giro)
+			if tiene_posesion and not sprint_activo and not _en_posicion_saque:
+				giro_efectivo *= 1.38
 			rotation.y = lerp_angle(rotation.y, angulo_objetivo, clampf(giro_efectivo * delta, 0.0, 1.0))
 	else:
 		vel_horizontal = vel_horizontal.move_toward(Vector3.ZERO, 30.0 * delta)
@@ -5572,6 +5750,40 @@ func _animar_extremidades(delta: float) -> void:
 		if visual:
 			visual.rotation.x = lerpf(visual.rotation.x, 0.08 * fase_patada, delta * 15.0)
 			visual.position.y = lerpf(visual.position.y, 0.0, delta * 15.0)
+		_sincronizar_articulaciones_actuales(tiene_pivotes_legacy)
+		return
+
+	# 2a-1. Pose procedural de Pisada de balón con la suela (control o recorte de futsal)
+	if _t_pose_pisada_suela > 0.0:
+		_ang_pierna_der_x = lerpf(_ang_pierna_der_x, 0.56, delta * 22.0)
+		_ang_rodilla_der_x = lerpf(_ang_rodilla_der_x, -0.68, delta * 22.0)
+		_ang_pierna_izq_x = lerpf(_ang_pierna_izq_x, -0.14, delta * 20.0)
+		_ang_rodilla_izq_x = lerpf(_ang_rodilla_izq_x, -0.24, delta * 20.0)
+		_ang_brazo_izq_x = lerpf(_ang_brazo_izq_x, 0.28, delta * 18.0)
+		_ang_brazo_der_x = lerpf(_ang_brazo_der_x, -0.20, delta * 18.0)
+		_ang_brazo_izq_z = lerpf(_ang_brazo_izq_z, 0.34, delta * 18.0)
+		_ang_brazo_der_z = lerpf(_ang_brazo_der_z, -0.34, delta * 18.0)
+		if visual:
+			visual.rotation.x = lerpf(visual.rotation.x, -0.12, delta * 18.0)
+			visual.position.y = lerpf(visual.position.y, -0.04, delta * 18.0)
+		_sincronizar_articulaciones_actuales(tiene_pivotes_legacy)
+		return
+
+	# 2a-2. Pose procedural de Quiebre / La Croqueta (toque rápido de interior a interior)
+	if _t_pose_croqueta > 0.0:
+		var prog_cr: float = 1.0 - clampf(_t_pose_croqueta / 0.28, 0.0, 1.0)
+		var onda_cr: float = sin(prog_cr * TAU) * _lado_croqueta
+		_ang_pierna_der_x = lerpf(_ang_pierna_der_x, 0.22 + onda_cr * 0.14, delta * 24.0)
+		_ang_pierna_izq_x = lerpf(_ang_pierna_izq_x, 0.22 - onda_cr * 0.14, delta * 24.0)
+		_ang_pierna_der_z = lerpf(_ang_pierna_der_z, -0.32 * onda_cr, delta * 24.0)
+		_ang_pierna_izq_z = lerpf(_ang_pierna_izq_z, 0.32 * onda_cr, delta * 24.0)
+		_ang_rodilla_der_x = lerpf(_ang_rodilla_der_x, -0.34, delta * 22.0)
+		_ang_rodilla_izq_x = lerpf(_ang_rodilla_izq_x, -0.34, delta * 22.0)
+		_ang_brazo_izq_z = lerpf(_ang_brazo_izq_z, 0.44, delta * 18.0)
+		_ang_brazo_der_z = lerpf(_ang_brazo_der_z, -0.44, delta * 18.0)
+		if visual:
+			visual.rotation.z = lerpf(visual.rotation.z, -_lado_croqueta * 0.18, delta * 20.0)
+			visual.position.y = lerpf(visual.position.y, -0.05, delta * 18.0)
 		_sincronizar_articulaciones_actuales(tiene_pivotes_legacy)
 		return
 
