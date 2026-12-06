@@ -1062,6 +1062,8 @@ func _es_clic_sobre_ui_interactiva(pos_pantalla: Vector2) -> bool:
 		btn_salir_menu,
 		btn_modo_regla
 	]
+	if contenedor_botones_aux != null and contenedor_botones_aux.is_visible_in_tree() and contenedor_botones_aux.get_global_rect().has_point(pos_pantalla):
+		return true
 	for b: Button in botones_activos:
 		if b != null and b.is_visible_in_tree() and b.get_global_rect().has_point(pos_pantalla):
 			return true
@@ -2013,7 +2015,7 @@ func _aplicar_modo_vista_tactica_o_tiro(es_tactica: bool, inmediato: bool = fals
 			label_guia_swipe.visible = true
 			label_guia_swipe.text = "VISTA TÁCTICA: APUNTA CON EL JOYSTICK Y USA LOS BOTONES DE JUEGO"
 		if btn_cambiar_vista:
-			btn_cambiar_vista.text = "🎥 VISTA DISPARO"
+			btn_cambiar_vista.text = "Vista disparo"
 	else:
 		# Vista Trasera OTS (Disparo directo con trazo curvo / Magnus)
 		var pateador_ots: Jugador3D = _obtener_ejecutor()
@@ -2045,7 +2047,7 @@ func _aplicar_modo_vista_tactica_o_tiro(es_tactica: bool, inmediato: bool = fals
 			label_guia_swipe.visible = true
 			label_guia_swipe.text = "◀ IZQUIERDA: DIRECCIÓN Y ALTURA  •  DERECHA: DESLIZA Y MANTÉN PARA POTENCIA Y ARCO ▶"
 		if btn_cambiar_vista:
-			btn_cambiar_vista.text = "🎥 VISTA TÁCTICA"
+			btn_cambiar_vista.text = "Cambiar vista"
 
 
 ## Transfiere el foco de control del usuario con la misma ruta que el partido normal

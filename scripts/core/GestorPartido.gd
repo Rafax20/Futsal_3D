@@ -312,6 +312,51 @@ func cambiar_lanzador_penal() -> Jugador3D:
 	return nuevo_ejecutor
 
 
+func cambiar_lanzador_tiro_libre() -> Jugador3D:
+	if not es_tiro_libre_activo() or _equipo_sacador != 0 or not _esperando_toque:
+		return _sacador_actual
+	var candidatos: Array[Jugador3D] = []
+	for n: Node in get_tree().get_nodes_in_group("equipo_local"):
+		var j: Jugador3D = n as Jugador3D
+		if j != null and is_instance_valid(j) and not j.esta_expulsado and j.posicion_tactica != "PORTERO":
+			candidatos.append(j)
+	if candidatos.is_empty():
+		return _sacador_actual
+	var idx_actual: int = candidatos.find(_sacador_actual)
+	var nuevo_ejecutor: Jugador3D = candidatos[(idx_actual + 1) % candidatos.size()]
+	if nuevo_ejecutor == _sacador_actual:
+		return _sacador_actual
+
+	var pos_balon_plana: Vector3 = Vector3(_pos_saque.x, 0.0, _pos_saque.z)
+	var pos_arco_rival: Vector3 = Vector3(20.0, 0.0, 0.0)
+	var dir_arco: Vector3 = (pos_arco_rival - pos_balon_plana)
+	dir_arco.y = 0.0
+	dir_arco = dir_arco.normalized() if dir_arco.length_squared() > 0.01 else Vector3(1.0, 0.0, 0.0)
+	var vec_der: Vector3 = Vector3(-dir_arco.z, 0.0, dir_arco.x).normalized()
+	var pos_antigua_nuevo: Vector3 = nuevo_ejecutor.global_position
+	var pos_anclaje: Vector3 = pos_balon_plana - dir_arco * 1.45 - vec_der * 0.48
+	pos_anclaje.y = 0.0
+
+	if _sacador_actual != null and is_instance_valid(_sacador_actual):
+		_sacador_actual.fijar_en_saque(false)
+		_sacador_actual.soltar_posesion()
+		_sacador_actual.global_position = Vector3(pos_antigua_nuevo.x, 0.0, pos_antigua_nuevo.z)
+		_sacador_actual.velocity = Vector3.ZERO
+		_sacador_actual.rotation.y = atan2(-dir_arco.x, -dir_arco.z)
+
+	_sacador_actual = nuevo_ejecutor
+	if _balon != null:
+		_balon.configurar_saque_reglamentario(_pos_saque, nuevo_ejecutor, es_tiro_indirecto)
+	nuevo_ejecutor.fijar_en_saque(true, pos_anclaje)
+	nuevo_ejecutor.rotation.y = atan2(-dir_arco.x, -dir_arco.z)
+	nuevo_ejecutor.velocity = Vector3.ZERO
+	if _balon != null:
+		nuevo_ejecutor.tomar_posesion(_balon)
+		nuevo_ejecutor._tiempo_inmunidad_robo = t_timeout_saque + 2.0
+	_asignar_control_exclusivo(nuevo_ejecutor)
+	return nuevo_ejecutor
+
+
 func obtener_nombre_rutina_corner() -> String:
 	match _rutina_corner_actual:
 		RutinaCorner.VOLEA_EXTERIOR:

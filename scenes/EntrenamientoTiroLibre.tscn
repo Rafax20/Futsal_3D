@@ -1,4 +1,4 @@
-[gd_scene load_steps=38 format=3 uid="uid://d3entrenamientotirolibre01"]
+[gd_scene load_steps=39 format=3 uid="uid://d3entrenamientotirolibre01"]
 
 [ext_resource type="Script" path="res://scripts/CamaraTransmision.gd" id="1_camara_script"]
 [ext_resource type="PackedScene" path="res://scenes/Balon3D.tscn" id="2_balon3d_scene"]
@@ -149,16 +149,18 @@ content_margin_right = 20.0
 content_margin_bottom = 10.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_confirmar"]
-bg_color = Color(0.12, 0.78, 0.45, 0.96)
+bg_color = Color(0.06, 0.54, 0.96, 0.98)
 border_width_left = 2
 border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
-border_color = Color(0.6, 1, 0.78, 0.92)
-corner_radius_top_left = 14
-corner_radius_top_right = 14
-corner_radius_bottom_right = 14
-corner_radius_bottom_left = 14
+border_color = Color(0.42, 0.9, 1, 0.95)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0, 0.12, 0.28, 0.35)
+shadow_size = 5
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_aux"]
 bg_color = Color(0.09, 0.14, 0.24, 0.9)
@@ -175,6 +177,24 @@ content_margin_left = 14.0
 content_margin_top = 8.0
 content_margin_right = 14.0
 content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_efootball_blanco"]
+bg_color = Color(0.98, 0.99, 1, 0.96)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.84, 0.89, 0.95, 0.95)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+content_margin_left = 16.0
+content_margin_top = 8.0
+content_margin_right = 16.0
+content_margin_bottom = 8.0
+shadow_color = Color(0, 0.04, 0.1, 0.26)
+shadow_size = 5
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_salir"]
 bg_color = Color(0.14, 0.18, 0.28, 0.9)
@@ -536,18 +556,20 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -210.0
+offset_left = -222.0
 offset_top = -84.0
 offset_right = -28.0
-offset_bottom = -26.0
+offset_bottom = -30.0
 grow_horizontal = 0
 grow_vertical = 0
 focus_mode = 0
-theme_override_colors/font_color = Color(0.02, 0.14, 0.08, 1)
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(0.92, 0.98, 1, 1)
+theme_override_colors/font_pressed_color = Color(0.84, 0.94, 1, 1)
 theme_override_font_sizes/font_size = 16
 theme_override_styles/normal = SubResource("StyleBoxFlat_btn_confirmar")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_confirmar")
-text = "✓ CONFIRMAR"
+text = "Confirmar   >"
 
 [node name="PanelEjecucionTiroLibre" type="Control" parent="UIEntrenamiento"]
 visible = false
@@ -635,40 +657,52 @@ layout_mode = 1
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -208.0
-offset_top = 14.0
-offset_right = -18.0
-offset_bottom = 158.0
+offset_left = -256.0
+offset_top = 124.0
+offset_right = -36.0
+offset_bottom = 286.0
 grow_horizontal = 0
 mouse_filter = 2
-theme_override_constants/separation = 8
-
-[node name="BotonCambiarVista" type="Button" parent="UIEntrenamiento/PanelEjecucionTiroLibre/ContenedorBotonesAux"]
-custom_minimum_size = Vector2(190, 42)
-layout_mode = 2
-focus_mode = 0
-theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn_aux")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_aux")
-text = "🎥 CAMBIAR VISTA"
+theme_override_constants/separation = 12
 
 [node name="BotonElegirLanzador" type="Button" parent="UIEntrenamiento/PanelEjecucionTiroLibre/ContenedorBotonesAux"]
-custom_minimum_size = Vector2(190, 42)
+custom_minimum_size = Vector2(220, 44)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn_aux")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_aux")
-text = "👟 ELEGIR LANZADOR"
+theme_override_colors/font_color = Color(0.04, 0.43, 0.74, 1)
+theme_override_colors/font_hover_color = Color(0.02, 0.34, 0.62, 1)
+theme_override_colors/font_pressed_color = Color(0.02, 0.28, 0.54, 1)
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_efootball_blanco")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_efootball_blanco")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_efootball_blanco")
+text = "Elegir lanzador"
 
 [node name="BotonCambioPosicion" type="Button" parent="UIEntrenamiento/PanelEjecucionTiroLibre/ContenedorBotonesAux"]
-custom_minimum_size = Vector2(190, 42)
+custom_minimum_size = Vector2(220, 44)
 layout_mode = 2
 focus_mode = 0
-theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_btn_aux")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_aux")
-text = "📍 CAMBIO DE POSICIÓN"
+theme_override_colors/font_color = Color(0.04, 0.43, 0.74, 1)
+theme_override_colors/font_hover_color = Color(0.02, 0.34, 0.62, 1)
+theme_override_colors/font_pressed_color = Color(0.02, 0.28, 0.54, 1)
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_efootball_blanco")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_efootball_blanco")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_efootball_blanco")
+text = "Cambio de posición"
+
+[node name="BotonCambiarVista" type="Button" parent="UIEntrenamiento/PanelEjecucionTiroLibre/ContenedorBotonesAux"]
+custom_minimum_size = Vector2(220, 44)
+layout_mode = 2
+focus_mode = 0
+theme_override_colors/font_color = Color(0.04, 0.43, 0.74, 1)
+theme_override_colors/font_hover_color = Color(0.02, 0.34, 0.62, 1)
+theme_override_colors/font_pressed_color = Color(0.02, 0.28, 0.54, 1)
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_efootball_blanco")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_efootball_blanco")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_efootball_blanco")
+text = "Cambiar vista"
 
 [node name="BannerResultado" type="PanelContainer" parent="UIEntrenamiento"]
 visible = false
