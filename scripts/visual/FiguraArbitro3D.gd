@@ -166,10 +166,27 @@ func aparecer_y_mostrar_tarjeta(
 	rotation.y = atan2(-dir_plana.x, -dir_plana.z) + PI
 
 	# Animación procedural de elevación de la tarjeta (de la cintura al cielo)
+	if _tarjeta_mesh:
+		_tarjeta_mesh.visible = true
 	if _pivote_brazo_der:
-		_pivote_brazo_der.rotation_degrees.x = -85.0 # Apuntando hacia abajo/pecho inicialmente
+		_pivote_brazo_der.rotation_degrees = Vector3(-85.0, 0.0, 0.0) # Apuntando hacia abajo/pecho inicialmente
 		var tw: Tween = create_tween().set_ignore_time_scale(true)
 		tw.tween_property(_pivote_brazo_der, "rotation_degrees:x", 12.0, 0.42).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## Posiciona al árbitro en la banda con el brazo derecho totalmente erguido (señal oficial de Tiro Libre Indirecto)
+func aparecer_senal_tiro_indirecto(pos_balon: Vector3) -> void:
+	if _tarjeta_mesh:
+		_tarjeta_mesh.visible = false
+	var z_banda: float = 10.65 if pos_balon.z >= 0.0 else -10.65
+	global_position = Vector3(clampf(pos_balon.x, -17.5, 17.5), 0.0, z_banda)
+	var dir_a_balon: Vector3 = Vector3(pos_balon.x - global_position.x, 0.0, pos_balon.z - global_position.z)
+	if dir_a_balon.length_squared() > 0.01:
+		rotation.y = atan2(-dir_a_balon.x, -dir_a_balon.z)
+	if _pivote_brazo_der:
+		_pivote_brazo_der.rotation_degrees = Vector3(-65.0, 0.0, 0.0)
+		var tw: Tween = create_tween().set_ignore_time_scale(true)
+		tw.tween_property(_pivote_brazo_der, "rotation_degrees", Vector3.ZERO, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 ## Establece el sesgo de LOD en todas las mallas del árbitro

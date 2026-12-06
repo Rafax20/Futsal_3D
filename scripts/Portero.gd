@@ -11,8 +11,22 @@ extends RefCounted
 ##   estilo Hockey (abanico/espagat) y bloqueo rígido de pecho/rostro.
 
 
+## Retorna el motivo reglamentario si el portero tiene prohibido usar las manos, o "" si está habilitado
+static func motivo_prohibicion_manos(portero: Jugador3D, balon: Balon3D) -> String:
+	if portero == null or balon == null:
+		return ""
+	var eq: int = int(portero.equipo)
+	if balon.prohibido_manos_portero(eq):
+		return "¡CESIÓN AL PORTERO (MANOS)! TIRO LIBRE INDIRECTO"
+	if balon.proviene_de_saque_banda_equipo == eq:
+		return "¡MANOS TRAS SAQUE DE BANDA COMPAÑERO! TIRO LIBRE INDIRECTO"
+	if (eq == 0 or eq == 1) and balon.porteros_soltaron_manos_sin_toque[eq]:
+		return "¡DOBLE CONTACTO CON MANOS DEL PORTERO! TIRO LIBRE INDIRECTO"
+	return ""
+
+
 ## Retorna true únicamente si el portero está dentro de su propia área penal Y el balón NO proviene
-## de una cesión o pase con el pie de un compañero de equipo.
+## de cesión con el pie, saque de banda de compañero ni doble contacto tras soltarlo de manos.
 static func puede_usar_manos(portero: Jugador3D, balon: Balon3D) -> bool:
 	if portero == null or balon == null:
 		return false
@@ -20,39 +34,58 @@ static func puede_usar_manos(portero: Jugador3D, balon: Balon3D) -> bool:
 		return false
 	if not portero._esta_en_area_propia(balon.global_position):
 		return false
-	# Solo se prohíbe si un compañero de campo le pasó intencionalmente el balón con el pie (flag de Balon3D).
-	# Los rebotes de sus propias atajadas o desvíos rivales sí pueden atraparse con las manos.
-	if balon.prohibido_manos_portero(int(portero.equipo)):
-		return false
-	return true
+	return motivo_prohibicion_manos(portero, balon) == ""
 
 
-## Valida si una captura con las manos infringe la Regla de Cesión al Portero.
-## Si existe cesión con el pie de un compañero, sanciona Tiro Libre Indirecto desde el borde del área y retorna true.
+## Valida si una captura con las manos infringe el reglamento FIFA Futsal del Portero.
+## Si existe infracción, sanciona Tiro Libre Indirecto desde el arco de 6m / punto de infracción y retorna true.
 static func verificar_y_sancionar_cesion_manos(portero: Jugador3D, balon: Balon3D) -> bool:
 	if portero == null or balon == null:
 		return false
-	if balon.prohibido_manos_portero(int(portero.equipo)):
+	var arbol: SceneTree = portero.get_tree()
+	var gestor: GestorPartido = arbol.get_first_node_in_group("gestor_partido") as GestorPartido if arbol != null else null
+	if gestor == null or gestor.modo_entrenamiento or gestor.es_entrenamiento_ofensivo_activo() or gestor.es_partido_practica_activo():
+		return false
+
+	var eq: int = int(portero.equipo)
+	var motivo: String = motivo_prohibicion_manos(portero, balon)
+	if motivo != "":
 		balon.registrar_toque_cesion_pie(false, -1)
-		var arbol: SceneTree = portero.get_tree()
-		if arbol != null:
-			var gestor: GestorPartido = arbol.get_first_node_in_group("gestor_partido") as GestorPartido
-			if gestor != null:
-				gestor.sancionar_cesion_portero_manos(int(portero.equipo), portero.global_position)
+		balon.proviene_de_saque_banda_equipo = -1
+		if eq == 0 or eq == 1:
+			balon.porteros_soltaron_manos_sin_toque[eq] = false
+		gestor.registrar_falta_indirecta(eq, portero.global_position, motivo)
+		return true
+
+	var en_mitad_propia: bool = (eq == 0 and portero.global_position.x < 0.0) or (eq == 1 and portero.global_position.x > 0.0)
+	if (eq == 0 or eq == 1) and en_mitad_propia and balon.portero_ya_jugo_sin_rival[eq] and balon.ultimo_toque_equipo == eq and balon.sacador_autorizado != portero:
+		balon.portero_ya_jugo_sin_rival[eq] = false
+		gestor.registrar_falta_indirecta(eq, portero.global_position, "¡2° TOQUE DEL PORTERO EN CAMPO PROPIO! TIRO LIBRE INDIRECTO")
 		return true
 	return false
 
 
 ## Gestiona la recepción reglamentaria del balón por parte del portero:
-## - Si proviene de un pase con el pie de un compañero (cesión), solo controla o despeja con los pies.
-## - Si proviene del rival dentro del área propia, asegura con las manos.
+## - Si infringe el 2° toque sin contacto rival en campo propio, sanciona Tiro Libre Indirecto.
+## - Si proviene de cesión con el pie o saque de banda de un compañero, solo controla o despeja con los pies.
+## - Si está habilitado dentro del área propia, asegura con las manos.
 static func procesar_recepcion(portero: Jugador3D, balon: Balon3D) -> void:
 	if portero == null or balon == null:
 		return
-	
-	var es_cesion_amigo: bool = balon.prohibido_manos_portero(int(portero.equipo))
-	if es_cesion_amigo:
-		# Regla Futsal: Prohibido agarrar con las manos tras pase de compañero; jugar exclusivamente con los pies
+
+	var eq_gk: int = int(portero.equipo)
+	var en_mitad_propia: bool = (eq_gk == 0 and portero.global_position.x < 0.0) or (eq_gk == 1 and portero.global_position.x > 0.0)
+	if (eq_gk == 0 or eq_gk == 1) and en_mitad_propia and balon.portero_ya_jugo_sin_rival[eq_gk] and balon.ultimo_toque_equipo == eq_gk and balon.sacador_autorizado != portero:
+		var arbol_r: SceneTree = portero.get_tree()
+		var gestor_r: GestorPartido = arbol_r.get_first_node_in_group("gestor_partido") as GestorPartido if arbol_r != null else null
+		if gestor_r != null and not gestor_r.modo_entrenamiento and not gestor_r.es_entrenamiento_ofensivo_activo() and not gestor_r.es_partido_practica_activo():
+			balon.portero_ya_jugo_sin_rival[eq_gk] = false
+			gestor_r.registrar_falta_indirecta(eq_gk, portero.global_position, "¡2° TOQUE DEL PORTERO SIN RIVAL EN CAMPO PROPIO! TIRO LIBRE INDIRECTO")
+			return
+
+	var motivo_manos: String = motivo_prohibicion_manos(portero, balon)
+	if motivo_manos != "":
+		# Regla Futsal: Prohibido agarrar con las manos; jugar exclusivamente con los pies
 		portero._t_anim_patada = 0.24
 		var presion: float = portero.calcular_presion_rival()
 		if not portero.es_controlado and presion > 0.48:
@@ -60,8 +93,11 @@ static func procesar_recepcion(portero: Jugador3D, balon: Balon3D) -> void:
 		else:
 			portero.tomar_posesion(balon)
 			portero.tiene_balon_en_manos = false
-			if int(portero.equipo) == 0:
-				portero._emitir_anuncio_hud("¡CESIÓN AL PORTERO! SOLO PUEDE JUGAR CON EL PIE")
+			if eq_gk == 0:
+				if balon.proviene_de_saque_banda_equipo == eq_gk:
+					portero._emitir_anuncio_hud("¡SAQUE DE BANDA! PORTERO SOLO JUEGA CON EL PIE")
+				else:
+					portero._emitir_anuncio_hud("¡CESIÓN AL PORTERO! SOLO PUEDE JUGAR CON EL PIE")
 		return
 	
 	if puede_usar_manos(portero, balon):

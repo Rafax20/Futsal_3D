@@ -14,6 +14,7 @@ signal bloqueo_barrera_realizado(defensor: Jugador3D, zona: String)
 signal mano_cometida(defensor: Jugador3D, posicion: Vector3, es_penal: bool)
 signal linea_fondo_cruzada_fuera(posicion_cruce: Vector3, salio_derecha: bool)
 signal gol_detectado(es_arco_derecho: bool)
+signal infraccion_doble_toque_saque(infractor: Jugador3D, posicion: Vector3)
 
 enum EstadoBalon {
 	LIBRE,
@@ -108,6 +109,12 @@ var equipo_cesion_pie: int = -1
 var es_tiro_indirecto: bool = false
 var toques_en_jugada: int = 0
 var ultimo_ejecutor_saque: Node3D = null
+var equipo_ejecutor_saque: int = -1
+var en_saque_reglamentario: bool = false
+var tiempo_desde_saque: float = 0.0
+var portero_ya_jugo_sin_rival: Array[bool] = [false, false]
+var porteros_soltaron_manos_sin_toque: Array[bool] = [false, false]
+var proviene_de_saque_banda_equipo: int = -1
 
 # Control estricto de auto-recepción del pasador (cooldown de doble toque en pases rasos y saques)
 var ultimo_pasador: Node3D = null
@@ -166,6 +173,8 @@ func _physics_process(delta: float) -> void:
 		if _t_bloqueo_pasador <= 0.0:
 			ultimo_pasador = null
 	if estado == EstadoBalon.LIBRE:
+		if en_saque_reglamentario and toques_en_jugada == 1:
+			tiempo_desde_saque += delta
 		_verificar_colision_alta_velocidad_raycast(delta)
 		_aplicar_curva_tiro_colocado(delta)
 		_controlar_rodadura_y_velocidad(delta)
@@ -258,18 +267,62 @@ func _configurar_fisicas() -> void:
 	physics_material_override.friction = friccion_suelo
 
 
+func _es_portero_jugador(jugador: Node3D) -> bool:
+	if jugador == null or not is_instance_valid(jugador):
+		return false
+	if "tiene_balon_en_manos" in jugador and bool(jugador.tiene_balon_en_manos):
+		return true
+	if "posicion_tactica" in jugador and str(jugador.posicion_tactica) == "PORTERO":
+		return true
+	return false
+
+
+## Registra si el portero acaba de soltar el balón desde sus manos para evitar doble contacto manual antes de otro toque
+func registrar_liberacion_manos_portero(equipo_portero: int) -> void:
+	if equipo_portero == 0 or equipo_portero == 1:
+		porteros_soltaron_manos_sin_toque[equipo_portero] = true
+
+
+## Procesa el contacto/captura para doble toque en saque, toque indirecto, cesión/banda y posesión del portero.
+## Retorna true únicamente si se sancionó un doble toque reglamentario que anuló la jugada.
+func _procesar_interaccion_jugador(jugador: Node3D, es_captura: bool) -> bool:
+	if jugador == null or not is_instance_valid(jugador):
+		return false
+	var es_sacador: bool = (sacador_autorizado != null and jugador == sacador_autorizado)
+	if not es_sacador:
+		if en_saque_reglamentario and toques_en_jugada == 1 and sacador_autorizado == null and jugador == ultimo_ejecutor_saque:
+			if tiempo_desde_saque > 0.36:
+				en_saque_reglamentario = false
+				if jugador is Jugador3D and infraccion_doble_toque_saque.get_connections().size() > 0:
+					infraccion_doble_toque_saque.emit(jugador as Jugador3D, global_position)
+					if sacador_autorizado != null or esta_fuera_de_juego:
+						return true
+			return false
+		var eq_j: int = int(jugador.equipo) if "equipo" in jugador else -1
+		var es_portero_j: bool = _es_portero_jugador(jugador)
+		if eq_j == 0 or eq_j == 1:
+			portero_ya_jugo_sin_rival[1 - eq_j] = false
+			porteros_soltaron_manos_sin_toque[1 - eq_j] = false
+			if not es_portero_j or es_captura:
+				porteros_soltaron_manos_sin_toque[eq_j] = false
+				if proviene_de_saque_banda_equipo != -1 and (proviene_de_saque_banda_equipo != eq_j or not es_portero_j or es_captura):
+					proviene_de_saque_banda_equipo = -1
+		if jugador != ultimo_pasador and jugador != ultimo_ejecutor_saque:
+			if ultimo_pasador != null and is_instance_valid(ultimo_pasador) and ultimo_pasador.has_method("desbloquear_recaptura"):
+				ultimo_pasador.desbloquear_recaptura()
+			ultimo_pasador = null
+			_t_bloqueo_pasador = 0.0
+			if toques_en_jugada >= 1:
+				toques_en_jugada += 1
+				ultimo_ejecutor_saque = null
+				en_saque_reglamentario = false
+				tiempo_desde_saque = 0.0
+	return false
+
+
 ## Registra el contacto físico de un jugador distinto al pateador inicial (habilita segundo toque y valida goles tras tiro indirecto)
 func registrar_contacto_jugador(jugador: Node3D) -> void:
-	if jugador == null or not is_instance_valid(jugador):
-		return
-	if jugador != ultimo_pasador and jugador != ultimo_ejecutor_saque:
-		if ultimo_pasador != null and is_instance_valid(ultimo_pasador) and ultimo_pasador.has_method("desbloquear_recaptura"):
-			ultimo_pasador.desbloquear_recaptura()
-		ultimo_pasador = null
-		_t_bloqueo_pasador = 0.0
-		if toques_en_jugada >= 1:
-			toques_en_jugada += 1
-			ultimo_ejecutor_saque = null
+	_procesar_interaccion_jugador(jugador, false)
 
 
 func _on_cuerpo_contactado(body: Node) -> void:
@@ -574,14 +627,8 @@ func capturar_por(jugador: Node3D) -> void:
 	if es_sacador:
 		esta_fuera_de_juego = false
 
-	if jugador != null and jugador != ultimo_pasador and jugador != ultimo_ejecutor_saque:
-		if ultimo_pasador != null and is_instance_valid(ultimo_pasador) and ultimo_pasador.has_method("desbloquear_recaptura"):
-			ultimo_pasador.desbloquear_recaptura()
-		ultimo_pasador = null
-		_t_bloqueo_pasador = 0.0
-		if toques_en_jugada >= 1:
-			toques_en_jugada += 1
-			ultimo_ejecutor_saque = null
+	if _procesar_interaccion_jugador(jugador, true):
+		return
 	_limpiar_portadores_previos(jugador)
 	estado = EstadoBalon.CONDUCIDO
 	_en_pase_hueco = false
@@ -652,12 +699,24 @@ func liberar(impulso: Vector3, equipo_origen: int = -1, es_pase_pie_companero: b
 		ultimo_toque_equipo = int(ejecutante.equipo)
 	
 	# Contabilizar toques en jugada para la regla de Tiro Indirecto y Doble Toque
+	var venia_de_sacador: bool = sacador_autorizado != null or en_saque_reglamentario
 	if toques_en_jugada == 0 or sacador_autorizado != null:
 		toques_en_jugada = 1
 		ultimo_ejecutor_saque = ejecutante
+		equipo_ejecutor_saque = ultimo_toque_equipo
+		en_saque_reglamentario = venia_de_sacador
+		tiempo_desde_saque = 0.0
 	else:
 		toques_en_jugada += 1
 		ultimo_ejecutor_saque = null
+		en_saque_reglamentario = false
+		tiempo_desde_saque = 0.0
+		proviene_de_saque_banda_equipo = -1
+
+	if _es_portero_jugador(ejecutante) and (ultimo_toque_equipo == 0 or ultimo_toque_equipo == 1):
+		portero_ya_jugo_sin_rival[ultimo_toque_equipo] = true
+		if "tiene_balon_en_manos" in ejecutante and bool(ejecutante.tiene_balon_en_manos):
+			porteros_soltaron_manos_sin_toque[ultimo_toque_equipo] = true
 	
 	sacador_autorizado = null
 	esta_fuera_de_juego = false
@@ -693,7 +752,8 @@ func liberar_cucharita(
 	impulso_base: Vector3,
 	camera: Camera3D = null,
 	equipo_origen: int = 0,
-	es_pase_pie_companero: bool = false
+	es_pase_pie_companero: bool = false,
+	pasador: Node3D = null
 ) -> void:
 	var cam_activa: Camera3D = camera
 	if cam_activa == null and get_viewport() != null:
@@ -709,7 +769,7 @@ func liberar_cucharita(
 		imp_vert = clampf(imp_vert, 5.75 * m, 6.85 * m)
 	var impulso_cucharita: Vector3 = Vector3(imp_horiz.x, imp_vert, imp_horiz.z)
 	
-	liberar(impulso_cucharita, equipo_origen, es_pase_pie_companero)
+	liberar(impulso_cucharita, equipo_origen, es_pase_pie_companero, pasador)
 	
 	# Aplicar torque negativo sobre el eje local X de la cámara para generar backspin regresivo
 	if cam_activa != null and is_instance_valid(cam_activa):
@@ -724,8 +784,8 @@ func liberar_cucharita(
 ## - impulso: vector inicial dirigido hacia la zona del poste opuesto * velocidad.
 ## - dir_lateral_curva: vector unitario perpendicular fijo en XZ hacia donde cierra la rosca.
 ## - intensidad_curva: multiplicador normalizado (0.8 a 1.3) según la calidad/precisión del tirador.
-func liberar_con_efecto_magnus(impulso: Vector3, vector_giro_o_lateral: Vector3, equipo_origen: int = -1) -> void:
-	liberar(impulso, equipo_origen, false)
+func liberar_con_efecto_magnus(impulso: Vector3, vector_giro_o_lateral: Vector3, equipo_origen: int = -1, pasador: Node3D = null) -> void:
+	liberar(impulso, equipo_origen, false, pasador)
 	var imp_plano: Vector3 = Vector3(impulso.x, 0.0, impulso.z)
 	if imp_plano.length_squared() < 0.1:
 		return
@@ -852,8 +912,8 @@ func calcular_impulso_rodado(distancia: float, vel_llegada: float = 4.5) -> floa
 
 ## Libera el balón al hueco mediante un impulso físico limpio (apply_central_impulse) con fricción de rodadura
 ## constante y orgánica, sin frenadas artificiales ni desaceleraciones magnéticas.
-func liberar_al_hueco(impulso: Vector3, punto_objetivo: Vector3, equipo_origen: int = -1, es_pase_pie_companero: bool = true) -> void:
-	liberar(impulso, equipo_origen, es_pase_pie_companero)
+func liberar_al_hueco(impulso: Vector3, punto_objetivo: Vector3, equipo_origen: int = -1, es_pase_pie_companero: bool = true, pasador: Node3D = null) -> void:
+	liberar(impulso, equipo_origen, es_pase_pie_companero, pasador)
 	_en_pase_hueco = true
 	_punto_objetivo_hueco = punto_objetivo
 	_tiempo_pase_hueco = 0.0
@@ -886,9 +946,9 @@ func puede_ser_capturado_por(j: Jugador3D) -> bool:
 		return false
 	if sacador_autorizado != null and j != sacador_autorizado:
 		return false
+	if en_saque_reglamentario and toques_en_jugada == 1 and ultimo_ejecutor_saque != null and j == ultimo_ejecutor_saque:
+		return tiempo_desde_saque > 0.36
 	if _t_bloqueo_pasador > 0.0 and ultimo_pasador != null and j == ultimo_pasador:
-		return false
-	if toques_en_jugada == 1 and ultimo_ejecutor_saque != null and j == ultimo_ejecutor_saque:
 		return false
 	return true
 
@@ -929,8 +989,6 @@ func _amortiguar_en_red() -> void:
 func _evaluar_cruce_plano_meta(pos_ant: Vector3, _vel_ant: Vector3, pos_act: Vector3, _vel_act: Vector3) -> int:
 	if esta_fuera_de_juego:
 		return -1
-	if not es_gol_valido_reglamentario():
-		return -1
 
 	# ARCO DERECHO (X = 20.0, gol de LOCAL)
 	if pos_ant.x < 20.00 and pos_act.x >= 20.00:
@@ -957,8 +1015,6 @@ func _evaluar_cruce_plano_meta(pos_ant: Vector3, _vel_ant: Vector3, pos_act: Vec
 ## Detección Geométrica de Cruce de Plano estricta en |X| >= 20.02 (sin detección de rebote antes de línea)
 func es_gol_valido_posicional(es_arco_derecho: bool) -> bool:
 	if esta_fuera_de_juego:
-		return false
-	if not es_gol_valido_reglamentario():
 		return false
 	
 	var pos: Vector3 = global_position
@@ -1021,8 +1077,11 @@ func configurar_saque_reglamentario(nueva_posicion: Vector3, autor_saque: Jugado
 	colocar_en_reanudacion(nueva_posicion)
 	sacador_autorizado = autor_saque
 	ultimo_ejecutor_saque = autor_saque
+	equipo_ejecutor_saque = int(autor_saque.equipo) if autor_saque != null and "equipo" in autor_saque else -1
 	es_tiro_indirecto = indirecto
+	en_saque_reglamentario = (autor_saque != null)
 	toques_en_jugada = 0
+	tiempo_desde_saque = 0.0
 
 
 ## Coloca el balón en un punto específico para reanudación reglamentaria
@@ -1035,8 +1094,14 @@ func colocar_en_reanudacion(nueva_posicion: Vector3) -> void:
 	es_cesion_pie_companero = false
 	equipo_cesion_pie = -1
 	es_tiro_indirecto = false
+	en_saque_reglamentario = false
+	tiempo_desde_saque = 0.0
 	toques_en_jugada = 0
 	ultimo_ejecutor_saque = null
+	equipo_ejecutor_saque = -1
+	proviene_de_saque_banda_equipo = -1
+	portero_ya_jugo_sin_rival = [false, false]
+	porteros_soltaron_manos_sin_toque = [false, false]
 	ultimo_pasador = null
 	_t_bloqueo_pasador = 0.0
 	sacador_autorizado = null
