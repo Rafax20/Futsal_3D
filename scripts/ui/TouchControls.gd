@@ -98,6 +98,12 @@ var _impulso_pendiente_tl: Vector3 = Vector3.ZERO
 var _comba_pendiente_tl: float = 0.0
 var _es_cucharita_pendiente_tl: bool = false
 
+# Estado específico de Tiro Libre en partido real (tarjetas blancas estilo eFootball)
+var _vista_tactica_tl_partido: bool = false
+var _contenedor_aux_tiro_libre: VBoxContainer = null
+var _btn_tl_lanzador: Button = null
+var _btn_tl_vista: Button = null
+
 # Estado específico de Tiro de Esquina (Córner Izquierda/Derecha en partido y diana de caída ><)
 var _modo_corner_activo: bool = false
 var _vista_tactica_corner: bool = false
@@ -235,6 +241,7 @@ func _ready() -> void:
 		label_gesto_activo.visible = false
 	if contenedor_tiro_libre:
 		contenedor_tiro_libre.visible = false
+	_asegurar_botones_aux_tiro_libre()
 	_asegurar_botones_aux_corner()
 	_asegurar_botones_aux_penal()
 	
@@ -282,8 +289,9 @@ func _draw() -> void:
 				dibujar_haz_penal_2d(self, cam_pen, _puntos_arco_3d_tl, u_lat_p)
 		return
 
-	if not _modo_tiro_libre_activo or _vista_tactica_corner:
+	if not _modo_tiro_libre_activo or _vista_tactica_corner or _vista_tactica_tl_partido:
 		_dibujar_guias_juego_abierto()
+		_dibujar_aros_y_muescas_efootball()
 		return
 
 	var view_size: Vector2 = get_viewport_rect().size
@@ -604,6 +612,69 @@ func _dibujar_guias_juego_abierto() -> void:
 			draw_rect(rect_b, Color(0.86, 0.94, 1.0, 0.75), false, 1.0)
 
 
+func _dibujar_triangulo_bisel_boton(centro: Vector2, dir: Vector2, radio: float, color: Color) -> void:
+	var u: Vector2 = dir.normalized()
+	var perp: Vector2 = Vector2(-u.y, u.x)
+	var base: Vector2 = centro + u * (radio - 0.5)
+	var pts: PackedVector2Array = PackedVector2Array([
+		base + u * 6.0,
+		base - perp * 3.8,
+		base + perp * 3.8
+	])
+	draw_colored_polygon(pts, color)
+
+
+func _dibujar_aros_y_muescas_efootball() -> void:
+	if botones_accion == null or not botones_accion.is_visible_in_tree():
+		return
+	var inv_xf: Transform2D = get_global_transform().affine_inverse()
+	var col_aro: Color = Color(0.88, 0.96, 0.93, 0.36) if not _modo_defensivo_actual else Color(0.82, 0.93, 1.0, 0.36)
+	var col_muesca: Color = Color(0.92, 0.98, 0.95, 0.45)
+
+	for b: Button in [btn_tiro, btn_hueco, btn_pase, btn_sprint]:
+		if b == null or not is_instance_valid(b) or not b.is_visible_in_tree():
+			continue
+		var grect: Rect2 = b.get_global_rect()
+		var centro: Vector2 = inv_xf * grect.get_center()
+		var radio_vis: float = (b.size.x * b.scale.x) * 0.5
+		var radio_ext: float = radio_vis + 4.5
+		draw_arc(centro, radio_ext, 0.0, TAU, 36, col_aro, 1.4, true)
+
+		if b == btn_tiro:
+			if not _modo_defensivo_actual:
+				var col_up: Color = Color(1.0, 0.94, 0.28, 0.95) if (_accion_cargando == "TIRO" and _gesto_tiro_detectado == Jugador3D.TipoTiro.VASELINA) else col_muesca
+				var col_dn: Color = Color(0.35, 0.95, 1.0, 0.95) if (_accion_cargando == "TIRO" and _gesto_tiro_detectado == Jugador3D.TipoTiro.COLOCADO) else col_muesca
+				var col_imp: Color = Color(0.80, 0.50, 1.0, 0.98) if (_accion_cargando == "TIRO" and _gesto_tiro_detectado == Jugador3D.TipoTiro.IMPRESIONANTE) else col_muesca
+				_dibujar_triangulo_bisel_boton(centro, Vector2.UP, radio_ext, col_up)
+				_dibujar_triangulo_bisel_boton(centro, Vector2.DOWN, radio_ext, col_dn)
+				_dibujar_triangulo_bisel_boton(centro, Vector2.LEFT, radio_ext, col_imp)
+				_dibujar_triangulo_bisel_boton(centro, Vector2.RIGHT, radio_ext, col_imp)
+			else:
+				var col_bar: Color = Color(1.0, 0.65, 0.25, 0.95) if _tiro_defensa_barrida_ejecutada else col_muesca
+				_dibujar_triangulo_bisel_boton(centro, Vector2.DOWN, radio_ext, col_bar)
+		elif b == btn_hueco and not _modo_defensivo_actual:
+			var col_h_up: Color = Color(0.45, 0.96, 1.0, 0.95) if (_accion_cargando == "HUECO" and _gesto_hueco_detectado == Jugador3D.TipoHueco.FILTRADO_ELEVADO) else col_muesca
+			var col_h_imp: Color = Color(0.80, 0.50, 1.0, 0.98) if (_accion_cargando == "HUECO" and _gesto_hueco_detectado == Jugador3D.TipoHueco.IMPRESIONANTE) else col_muesca
+			_dibujar_triangulo_bisel_boton(centro, Vector2.UP, radio_ext, col_h_up)
+			_dibujar_triangulo_bisel_boton(centro, Vector2.LEFT, radio_ext, col_h_imp)
+			_dibujar_triangulo_bisel_boton(centro, Vector2.RIGHT, radio_ext, col_h_imp)
+		elif b == btn_pase:
+			if not _modo_defensivo_actual:
+				var col_p_up: Color = Color(1.0, 0.94, 0.28, 0.95) if (_accion_cargando == "PASE" and _gesto_pase_detectado == Jugador3D.TipoPase.ELEVADO) else col_muesca
+				var col_p_imp: Color = Color(0.80, 0.50, 1.0, 0.98) if (_accion_cargando == "PASE" and _gesto_pase_detectado == Jugador3D.TipoPase.IMPRESIONANTE) else col_muesca
+				_dibujar_triangulo_bisel_boton(centro, Vector2.UP, radio_ext, col_p_up)
+				_dibujar_triangulo_bisel_boton(centro, Vector2.LEFT, radio_ext, col_p_imp)
+				_dibujar_triangulo_bisel_boton(centro, Vector2.RIGHT, radio_ext, col_p_imp)
+			else:
+				var col_cam: Color = Color(0.35, 0.95, 1.0, 0.95) if _cambio_direccional_disparado else col_muesca
+				_dibujar_triangulo_bisel_boton(centro, Vector2.LEFT, radio_ext, col_cam)
+				_dibujar_triangulo_bisel_boton(centro, Vector2.RIGHT, radio_ext, col_cam)
+		elif b == btn_sprint and _modo_defensivo_actual:
+			var col_2d: Color = Color(0.35, 0.95, 1.0, 0.95) if _sprint_gesto_disparado else col_muesca
+			_dibujar_triangulo_bisel_boton(centro, Vector2.UP, radio_ext, col_2d)
+			_dibujar_triangulo_bisel_boton(centro, Vector2.DOWN, radio_ext, col_2d)
+
+
 ## Dibuja la retícula amarilla estilo Volta FC 26 en el piso para apuntar centros rasos/bombeados en córners
 static func dibujar_diana_volta_piso_2d(canvas: Control, camara: Camera3D, pos_diana: Vector3) -> void:
 	_dibujar_diana_volta_piso_2d(canvas, camara, pos_diana)
@@ -660,7 +731,7 @@ func _process(delta: float) -> void:
 					jug_c_d._direccion_deseada = vn
 					jug_c_d.direccion_virtual = Vector2(vn.x, vn.z)
 					jug_c_d.rotation.y = lerp_angle(jug_c_d.rotation.y, atan2(-vn.x, -vn.z), clampf(14.0 * delta, 0.0, 1.0))
-	if (not _modo_tiro_libre_activo or _vista_tactica_corner or _modo_penal_portero_activo or _modo_penal_lanzador_activo) and visible:
+	if (not _modo_tiro_libre_activo or _vista_tactica_corner or _vista_tactica_tl_partido or _modo_penal_portero_activo or _modo_penal_lanzador_activo) and visible:
 		queue_redraw()
 
 
@@ -780,7 +851,7 @@ func _actualizar_texto_boton_pase_contextual(jugador: Jugador3D) -> void:
 		var sobre_balon: bool = jugador.tiene_posesion or jugador._en_posicion_saque or (balon.sacador_autorizado == jugador) or jugador.esta_recibiendo_pase_propio()
 		var cerca_balon_libre: bool = (not balon.esta_siendo_conducido()) and jugador.global_position.distance_to(balon.global_position) < 2.5
 		puede_pasar = sobre_balon or cerca_balon_libre
-	btn_pase.text = "PASE" if puede_pasar else "CAMBIAR"
+	btn_pase.text = "Pase" if puede_pasar else "Cambiar"
 
 
 func _aplicar_modo_hud(nuevo_modo: int) -> void:
@@ -828,22 +899,22 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 	
 	match nuevo_modo:
 		ModoHUD.ATAQUE:
-			# Modo Posesión (Ataque)
-			btn_pase.text = "PASE"
-			btn_hueco.text = "HUECO"
-			btn_tiro.text = "TIRO"
-			btn_sprint.text = "ESPRINTAR"
+			# Modo Posesión (Ataque) estilo eFootball
+			btn_pase.text = "Pase"
+			btn_hueco.text = "Pase pr."
+			btn_tiro.text = "Disparo"
+			btn_sprint.text = "Esprintar"
 			_asignar_estilo_boton(btn_pase, _style_pase_ataque)
 			_asignar_estilo_boton(btn_hueco, _style_hueco_ataque)
 			_asignar_estilo_boton(btn_tiro, _style_tiro_ataque)
 			_asignar_estilo_boton(btn_sprint, _style_sprint_ataque)
 		
 		ModoHUD.DEFENSA:
-			# Modo Sin Balón (Defensa)
-			btn_pase.text = "CAMBIAR"
-			btn_hueco.text = "APRETAR"
-			btn_tiro.text = "ENTRADA /\n▼ BARRIDA"
-			btn_sprint.text = "PRESIÓN\n▲ 2° DEF"
+			# Modo Sin Balón (Defensa) estilo eFootball
+			btn_pase.text = "Cambiar"
+			btn_hueco.text = "Apretar"
+			btn_tiro.text = "Entrada"
+			btn_sprint.text = "Esprintar\nY Presión"
 			_asignar_estilo_boton(btn_pase, _style_pase_defensa)
 			_asignar_estilo_boton(btn_hueco, _style_hueco_defensa)
 			_asignar_estilo_boton(btn_tiro, _style_tiro_defensa)
@@ -851,30 +922,32 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 		
 		ModoHUD.SAQUE_PIE:
 			var en_saque_centro: bool = (_gestor_partido != null and _gestor_partido.es_saque_centro_activo())
-			btn_pase.text = "PASE"
-			btn_hueco.text = "HUECO"
-			btn_tiro.text = "PASE CORTO" if en_saque_centro else "TIRO / DESP"
-			btn_sprint.text = "FIJO"
+			btn_pase.text = "Pase"
+			btn_hueco.text = "Pase pr."
+			btn_tiro.text = "Pase corto" if en_saque_centro else "Disparo"
+			btn_sprint.text = "Fijo"
 			_asignar_estilo_boton(btn_pase, _style_pase_ataque)
 			_asignar_estilo_boton(btn_hueco, _style_hueco_ataque)
 			_asignar_estilo_boton(btn_tiro, _style_tiro_ataque)
 			_asignar_estilo_boton(btn_sprint, _style_sprint_ataque)
 		
 		ModoHUD.SAQUE_MANO:
-			btn_pase.text = "SAQUE MANO"
-			btn_hueco.text = "MANO HUECO"
-			btn_tiro.text = "LARGO MANO"
-			btn_sprint.text = "ÁREA"
+			btn_pase.text = "Saque mano"
+			btn_hueco.text = "Mano hueco"
+			btn_tiro.text = "Largo mano"
+			btn_sprint.text = "Área"
 			_asignar_estilo_boton(btn_pase, _style_pase_ataque)
 			_asignar_estilo_boton(btn_hueco, _style_hueco_ataque)
 			_asignar_estilo_boton(btn_tiro, _style_tiro_ataque)
 			_asignar_estilo_boton(btn_sprint, _style_sprint_ataque)
 		
 		ModoHUD.TIRO_LIBRE:
+			_asegurar_botones_aux_tiro_libre()
 			_modo_penal_lanzador_activo = false
 			_modo_penal_portero_activo = false
 			_modo_corner_activo = false
 			_vista_tactica_corner = false
+			_vista_tactica_tl_partido = false
 			_modo_tiro_libre_activo = true
 			_swipe_pos_actual_tl = Vector2.ZERO
 			_dir_salida_swipe_tl = Vector2.ZERO
@@ -892,7 +965,9 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 			if label_flecha_pase_up: label_flecha_pase_up.visible = false
 			if _contenedor_aux_corner: _contenedor_aux_corner.visible = false
 			if _contenedor_aux_penal: _contenedor_aux_penal.visible = false
+			if _contenedor_aux_tiro_libre: _contenedor_aux_tiro_libre.visible = true
 			if contenedor_tiro_libre: contenedor_tiro_libre.visible = true
+			_actualizar_textos_aux_tiro_libre()
 			queue_redraw()
 		
 		ModoHUD.CORNER:
@@ -901,6 +976,7 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 			_modo_penal_portero_activo = false
 			_modo_corner_activo = true
 			_vista_tactica_corner = true
+			_vista_tactica_tl_partido = false
 			_modo_tiro_libre_activo = false
 			_pos_diana_volta_corner = Vector3(14.6, 0.04, 0.0)
 			_swipe_pos_actual_tl = Vector2.ZERO
@@ -917,15 +993,16 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 			if label_flecha_tiro_up: label_flecha_tiro_up.visible = false
 			if label_flecha_tiro_down: label_flecha_tiro_down.visible = false
 			if label_flecha_pase_up: label_flecha_pase_up.visible = true
-			btn_pase.text = "PASE"
-			btn_hueco.text = "HUECO"
-			btn_tiro.text = "TIRO"
-			btn_sprint.text = "FIJO"
+			btn_pase.text = "Pase"
+			btn_hueco.text = "Pase pr."
+			btn_tiro.text = "Disparo"
+			btn_sprint.text = "Fijo"
 			_asignar_estilo_boton(btn_pase, _style_pase_ataque)
 			_asignar_estilo_boton(btn_hueco, _style_hueco_ataque)
 			_asignar_estilo_boton(btn_tiro, _style_tiro_ataque)
 			_asignar_estilo_boton(btn_sprint, _style_sprint_ataque)
 			if _contenedor_aux_penal: _contenedor_aux_penal.visible = false
+			if _contenedor_aux_tiro_libre: _contenedor_aux_tiro_libre.visible = false
 			if contenedor_tiro_libre: contenedor_tiro_libre.visible = false
 			if _contenedor_aux_corner: _contenedor_aux_corner.visible = true
 			_actualizar_textos_aux_corner()
@@ -955,6 +1032,7 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 			if label_flecha_tiro_down: label_flecha_tiro_down.visible = false
 			if label_flecha_pase_up: label_flecha_pase_up.visible = false
 			if _contenedor_aux_corner: _contenedor_aux_corner.visible = false
+			if _contenedor_aux_tiro_libre: _contenedor_aux_tiro_libre.visible = false
 			if contenedor_tiro_libre: contenedor_tiro_libre.visible = false
 			if _contenedor_aux_penal: _contenedor_aux_penal.visible = true
 			_actualizar_textos_aux_penal()
@@ -965,6 +1043,7 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 			_modo_penal_portero_activo = true
 			_modo_corner_activo = false
 			_vista_tactica_corner = false
+			_vista_tactica_tl_partido = false
 			_modo_tiro_libre_activo = false
 			_en_pausa_penal_tl = false
 			_en_secuencia_carrera_tl = false
@@ -984,6 +1063,7 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 			if label_flecha_pase_up: label_flecha_pase_up.visible = false
 			if _contenedor_aux_corner: _contenedor_aux_corner.visible = false
 			if _contenedor_aux_penal: _contenedor_aux_penal.visible = false
+			if _contenedor_aux_tiro_libre: _contenedor_aux_tiro_libre.visible = false
 			if contenedor_tiro_libre: contenedor_tiro_libre.visible = false
 			queue_redraw()
 	
@@ -994,6 +1074,7 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 		_penal_gk_touch_id = -1
 		_modo_corner_activo = false
 		_vista_tactica_corner = false
+		_vista_tactica_tl_partido = false
 		_modo_tiro_libre_activo = false
 		_capturando_swipe_tiro_libre = false
 		_swipe_puntos.clear()
@@ -1004,12 +1085,122 @@ func _aplicar_modo_hud(nuevo_modo: int) -> void:
 		queue_redraw()
 		if _contenedor_aux_corner: _contenedor_aux_corner.visible = false
 		if _contenedor_aux_penal: _contenedor_aux_penal.visible = false
+		if _contenedor_aux_tiro_libre: _contenedor_aux_tiro_libre.visible = false
 		if contenedor_tiro_libre: contenedor_tiro_libre.visible = false
 		if joystick_base: joystick_base.visible = true
 		if btn_pase: btn_pase.visible = true
 		if btn_hueco: btn_hueco.visible = true
 		if btn_tiro: btn_tiro.visible = true
 		if btn_sprint: btn_sprint.visible = true
+
+
+func _asegurar_botones_aux_tiro_libre() -> void:
+	if _contenedor_aux_tiro_libre != null and is_instance_valid(_contenedor_aux_tiro_libre):
+		return
+	_contenedor_aux_tiro_libre = VBoxContainer.new()
+	_contenedor_aux_tiro_libre.name = "ContenedorAuxTiroLibre"
+	_contenedor_aux_tiro_libre.visible = false
+	_contenedor_aux_tiro_libre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_contenedor_aux_tiro_libre.anchors_preset = Control.PRESET_TOP_RIGHT
+	_contenedor_aux_tiro_libre.anchor_left = 1.0
+	_contenedor_aux_tiro_libre.anchor_right = 1.0
+	_contenedor_aux_tiro_libre.offset_left = -256.0
+	_contenedor_aux_tiro_libre.offset_top = 124.0
+	_contenedor_aux_tiro_libre.offset_right = -36.0
+	_contenedor_aux_tiro_libre.offset_bottom = 228.0
+	_contenedor_aux_tiro_libre.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_contenedor_aux_tiro_libre.add_theme_constant_override("separation", 12)
+
+	var estilo_blanco: StyleBoxFlat = StyleBoxFlat.new()
+	estilo_blanco.bg_color = Color(0.98, 0.99, 1.0, 0.96)
+	estilo_blanco.border_width_left = 1
+	estilo_blanco.border_width_top = 1
+	estilo_blanco.border_width_right = 1
+	estilo_blanco.border_width_bottom = 1
+	estilo_blanco.border_color = Color(0.84, 0.89, 0.95, 0.95)
+	estilo_blanco.corner_radius_top_left = 8
+	estilo_blanco.corner_radius_top_right = 8
+	estilo_blanco.corner_radius_bottom_right = 8
+	estilo_blanco.corner_radius_bottom_left = 8
+	estilo_blanco.content_margin_left = 16.0
+	estilo_blanco.content_margin_top = 8.0
+	estilo_blanco.content_margin_right = 16.0
+	estilo_blanco.content_margin_bottom = 8.0
+	estilo_blanco.shadow_color = Color(0.0, 0.04, 0.10, 0.26)
+	estilo_blanco.shadow_size = 5
+
+	_btn_tl_lanzador = Button.new()
+	_btn_tl_lanzador.custom_minimum_size = Vector2(220.0, 44.0)
+	_btn_tl_lanzador.focus_mode = Control.FOCUS_NONE
+	_btn_tl_lanzador.add_theme_font_size_override("font_size", 14)
+	_btn_tl_lanzador.add_theme_color_override("font_color", Color(0.04, 0.43, 0.74, 1.0))
+	_btn_tl_lanzador.add_theme_color_override("font_hover_color", Color(0.02, 0.34, 0.62, 1.0))
+	_btn_tl_lanzador.add_theme_color_override("font_pressed_color", Color(0.02, 0.28, 0.54, 1.0))
+	_btn_tl_lanzador.add_theme_stylebox_override("normal", estilo_blanco)
+	_btn_tl_lanzador.add_theme_stylebox_override("hover", estilo_blanco)
+	_btn_tl_lanzador.add_theme_stylebox_override("pressed", estilo_blanco)
+	_btn_tl_lanzador.text = "Elegir lanzador"
+	_btn_tl_lanzador.pressed.connect(_on_tl_lanzador_pressed)
+	_contenedor_aux_tiro_libre.add_child(_btn_tl_lanzador)
+
+	_btn_tl_vista = Button.new()
+	_btn_tl_vista.custom_minimum_size = Vector2(220.0, 44.0)
+	_btn_tl_vista.focus_mode = Control.FOCUS_NONE
+	_btn_tl_vista.add_theme_font_size_override("font_size", 14)
+	_btn_tl_vista.add_theme_color_override("font_color", Color(0.04, 0.43, 0.74, 1.0))
+	_btn_tl_vista.add_theme_color_override("font_hover_color", Color(0.02, 0.34, 0.62, 1.0))
+	_btn_tl_vista.add_theme_color_override("font_pressed_color", Color(0.02, 0.28, 0.54, 1.0))
+	_btn_tl_vista.add_theme_stylebox_override("normal", estilo_blanco)
+	_btn_tl_vista.add_theme_stylebox_override("hover", estilo_blanco)
+	_btn_tl_vista.add_theme_stylebox_override("pressed", estilo_blanco)
+	_btn_tl_vista.text = "Cambiar vista"
+	_btn_tl_vista.pressed.connect(_on_tl_vista_pressed)
+	_contenedor_aux_tiro_libre.add_child(_btn_tl_vista)
+
+	add_child(_contenedor_aux_tiro_libre)
+
+
+func _actualizar_textos_aux_tiro_libre() -> void:
+	if _btn_tl_lanzador != null:
+		_btn_tl_lanzador.text = "Elegir lanzador"
+	if _btn_tl_vista != null:
+		_btn_tl_vista.text = "Vista disparo" if _vista_tactica_tl_partido else "Cambiar vista"
+
+
+func _on_tl_lanzador_pressed() -> void:
+	if not _modo_tiro_libre_activo or _en_secuencia_carrera_tl or _gestor_partido == null:
+		return
+	if _gestor_partido.esperando_pitazo_arbitro or _gestor_partido._en_cinematica_falta:
+		return
+	if _gestor_partido.has_method("cambiar_lanzador_tiro_libre"):
+		_gestor_partido.cambiar_lanzador_tiro_libre()
+	var cam_tl: CamaraTransmision = _obtener_camara_transmision()
+	if cam_tl != null and not _vista_tactica_tl_partido:
+		cam_tl._sincronizar_etiquetas_ots_jugadores(true)
+
+
+func _on_tl_vista_pressed() -> void:
+	if not _modo_tiro_libre_activo or _en_secuencia_carrera_tl or _gestor_partido == null:
+		return
+	_vista_tactica_tl_partido = not _vista_tactica_tl_partido
+	conmutar_vista_tiro_libre(_vista_tactica_tl_partido)
+	var cam_v: CamaraTransmision = _obtener_camara_transmision()
+	if cam_v != null:
+		if _vista_tactica_tl_partido:
+			cam_v.regresar_a_broadcast(0.22)
+		else:
+			var pos_b_v: Vector3 = _gestor_partido.obtener_pos_saque()
+			var pos_arco_v: Vector3 = Vector3(20.0 if _gestor_partido.obtener_equipo_sacador() == 0 else -20.0, 0.0, 0.0)
+			cam_v.activar_camara_tiro_libre(pos_b_v, pos_arco_v, _gestor_partido.distancia_barrera_futsal, 0.0, Vector3.ZERO, false)
+	_actualizar_textos_aux_tiro_libre()
+
+
+func _es_posicion_en_ui_tiro_libre(pos_pantalla: Vector2) -> bool:
+	for b_tl: Button in [_btn_tl_lanzador, _btn_tl_vista]:
+		if b_tl != null and is_instance_valid(b_tl) and b_tl.is_visible_in_tree():
+			if b_tl.get_global_rect().has_point(pos_pantalla):
+				return true
+	return false
 
 
 func _asegurar_botones_aux_corner() -> void:
@@ -1264,10 +1455,22 @@ func conmutar_vista_tiro_libre(es_tactica: bool) -> void:
 		queue_redraw()
 		if contenedor_tiro_libre: contenedor_tiro_libre.visible = false
 		if joystick_base: joystick_base.visible = true
-		if btn_pase: btn_pase.visible = true
-		if btn_hueco: btn_hueco.visible = true
-		if btn_tiro: btn_tiro.visible = true
-		if btn_sprint: btn_sprint.visible = true
+		if btn_pase:
+			btn_pase.visible = true
+			btn_pase.text = "Pase"
+			_asignar_estilo_boton(btn_pase, _style_pase_ataque)
+		if btn_hueco:
+			btn_hueco.visible = true
+			btn_hueco.text = "Pase pr."
+			_asignar_estilo_boton(btn_hueco, _style_hueco_ataque)
+		if btn_tiro:
+			btn_tiro.visible = true
+			btn_tiro.text = "Disparo"
+			_asignar_estilo_boton(btn_tiro, _style_tiro_ataque)
+		if btn_sprint:
+			btn_sprint.visible = true
+			btn_sprint.text = "Esprintar"
+			_asignar_estilo_boton(btn_sprint, _style_sprint_ataque)
 	else:
 		if contenedor_tiro_libre: contenedor_tiro_libre.visible = true
 		if joystick_base: joystick_base.visible = false
@@ -1278,31 +1481,37 @@ func conmutar_vista_tiro_libre(es_tactica: bool) -> void:
 
 
 func _inicializar_estilos_botones() -> void:
-	# Estilos de Ataque (Posesión) con escala móvil ampliada (+30%: radios 56, 50, 62, 48)
-	_style_pase_ataque = _crear_estilo_circular(Color(0.15, 0.60, 0.92, 0.92), Color(0.60, 0.85, 1.0, 0.88), 56)
-	_style_hueco_ataque = _crear_estilo_circular(Color(0.12, 0.76, 0.42, 0.92), Color(0.60, 1.0, 0.75, 0.88), 50)
-	_style_tiro_ataque = _crear_estilo_circular(Color(0.92, 0.22, 0.22, 0.92), Color(1.0, 0.62, 0.62, 0.88), 62)
-	_style_sprint_ataque = _crear_estilo_circular(Color(0.95, 0.72, 0.12, 0.92), Color(1.0, 0.90, 0.60, 0.88), 48)
+	# Estilos de Ataque estilo eFootball (círculos verde esmeralda oscuro traslúcido + doble aro luminoso)
+	var bg_atq: Color = Color(0.04, 0.21, 0.14, 0.68)
+	var borde_atq: Color = Color(0.78, 0.95, 0.88, 0.84)
+	_style_pase_ataque = _crear_estilo_circular(bg_atq, borde_atq, 56)
+	_style_hueco_ataque = _crear_estilo_circular(bg_atq, borde_atq, 55)
+	_style_tiro_ataque = _crear_estilo_circular(bg_atq, borde_atq, 56)
+	_style_sprint_ataque = _crear_estilo_circular(bg_atq, borde_atq, 61)
 	
-	# Estilos de Defensa (Sin Balón - Colores diferenciados tácticos)
-	_style_pase_defensa = _crear_estilo_circular(Color(0.20, 0.42, 0.82, 0.92), Color(0.62, 0.80, 1.0, 0.88), 56)
-	_style_hueco_defensa = _crear_estilo_circular(Color(0.56, 0.24, 0.78, 0.92), Color(0.84, 0.65, 1.0, 0.88), 50)
-	_style_tiro_defensa = _crear_estilo_circular(Color(0.90, 0.40, 0.10, 0.92), Color(1.0, 0.74, 0.48, 0.88), 62)
-	_style_sprint_defensa = _crear_estilo_circular(Color(0.10, 0.66, 0.60, 0.92), Color(0.55, 0.95, 0.88, 0.88), 48)
+	# Estilos de Defensa estilo eFootball (círculos verde-azulado pizarra traslúcido + doble aro hielo)
+	var bg_def: Color = Color(0.05, 0.18, 0.22, 0.70)
+	var borde_def: Color = Color(0.78, 0.91, 0.98, 0.84)
+	_style_pase_defensa = _crear_estilo_circular(bg_def, borde_def, 56)
+	_style_hueco_defensa = _crear_estilo_circular(bg_def, borde_def, 55)
+	_style_tiro_defensa = _crear_estilo_circular(bg_def, borde_def, 56)
+	_style_sprint_defensa = _crear_estilo_circular(bg_def, borde_def, 61)
 
 
 func _crear_estilo_circular(bg: Color, borde: Color, radio: int) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = bg
-	sb.border_width_left = 3
-	sb.border_width_top = 3
-	sb.border_width_right = 3
-	sb.border_width_bottom = 3
+	sb.border_width_left = 2
+	sb.border_width_top = 2
+	sb.border_width_right = 2
+	sb.border_width_bottom = 2
 	sb.border_color = borde
 	sb.corner_radius_top_left = radio
 	sb.corner_radius_top_right = radio
 	sb.corner_radius_bottom_right = radio
 	sb.corner_radius_bottom_left = radio
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.28)
+	sb.shadow_size = 4
 	return sb
 
 
@@ -1411,13 +1620,13 @@ func _input(event: InputEvent) -> void:
 		return
 
 	# Si está activo el modo Tiro Libre o Córner en vista OTS, capturar trazo táctil y botones auxiliares
-	if _modo_tiro_libre_activo and not _vista_tactica_corner:
+	if _modo_tiro_libre_activo and not _vista_tactica_corner and not _vista_tactica_tl_partido:
 		_manejar_input_swipe_tiro_libre(event)
 		return
-	if _vista_tactica_corner:
-		if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed and _es_posicion_en_ui_corner((event as InputEventScreenTouch).position):
+	if _vista_tactica_corner or _vista_tactica_tl_partido:
+		if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed and (_es_posicion_en_ui_corner((event as InputEventScreenTouch).position) or _es_posicion_en_ui_tiro_libre((event as InputEventScreenTouch).position)):
 			return
-		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and _es_posicion_en_ui_corner((event as InputEventMouseButton).position):
+		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (_es_posicion_en_ui_corner((event as InputEventMouseButton).position) or _es_posicion_en_ui_tiro_libre((event as InputEventMouseButton).position)):
 			return
 	
 	# Si el árbitro pitó falta o está en cinemática/pre-pitazo, bloquear acciones de juego abierto
@@ -2410,7 +2619,7 @@ func _manejar_input_swipe_tiro_libre(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event
 		if touch.pressed:
-			if _es_posicion_en_ui_corner(touch.position):
+			if _es_posicion_en_ui_corner(touch.position) or _es_posicion_en_ui_tiro_libre(touch.position):
 				return
 			if _es_posicion_en_boton_pase_corto(touch.position):
 				if _gestor_partido and (_gestor_partido.esperando_pitazo_arbitro or _gestor_partido._en_cinematica_falta):
@@ -2441,7 +2650,7 @@ func _manejar_input_swipe_tiro_libre(event: InputEvent) -> void:
 		var mb: InputEventMouseButton = event
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
-				if _es_posicion_en_ui_corner(mb.position):
+				if _es_posicion_en_ui_corner(mb.position) or _es_posicion_en_ui_tiro_libre(mb.position):
 					return
 				if _es_posicion_en_boton_pase_corto(mb.position):
 					if _gestor_partido and (_gestor_partido.esperando_pitazo_arbitro or _gestor_partido._en_cinematica_falta):
@@ -3116,6 +3325,8 @@ func _iniciar_secuencia_carrera_tiro_libre(
 		_contenedor_aux_corner.visible = false
 	if _contenedor_aux_penal != null:
 		_contenedor_aux_penal.visible = false
+	if _contenedor_aux_tiro_libre != null:
+		_contenedor_aux_tiro_libre.visible = false
 
 	var sacador: Jugador3D = _gestor_partido.obtener_sacador_actual() if _gestor_partido else obtener_jugador_activo()
 	var pos_b: Vector3 = balon.global_position
