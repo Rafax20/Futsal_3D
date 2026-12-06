@@ -2096,6 +2096,16 @@ func tomar_posesion(balon: Balon3D) -> void:
 	if y_balon_aereo > 1.15 and not es_remate_aereo:
 		if posicion_tactica != "PORTERO" or not _esta_en_area_propia(balon.global_position):
 			return
+	if posicion_tactica == "PORTERO" and balon.sacador_autorizado != self:
+		var eq_gk_tp: int = int(equipo)
+		var en_propia_tp: bool = (eq_gk_tp == 0 and global_position.x < 0.0) or (eq_gk_tp == 1 and global_position.x > 0.0)
+		if (eq_gk_tp == 0 or eq_gk_tp == 1) and en_propia_tp and balon.portero_ya_jugo_sin_rival[eq_gk_tp] and balon.ultimo_toque_equipo == eq_gk_tp:
+			var arbol_tp: SceneTree = get_tree()
+			var gestor_tp: GestorPartido = arbol_tp.get_first_node_in_group("gestor_partido") as GestorPartido if arbol_tp != null else null
+			if gestor_tp != null and not gestor_tp.modo_entrenamiento and not gestor_tp.es_entrenamiento_ofensivo_activo() and not gestor_tp.es_partido_practica_activo():
+				balon.portero_ya_jugo_sin_rival[eq_gk_tp] = false
+				gestor_tp.registrar_falta_indirecta(eq_gk_tp, global_position, "¡2° TOQUE DEL PORTERO EN CAMPO PROPIO! TIRO LIBRE INDIRECTO")
+				return
 	detener_carrera_espacio()
 	_limpiar_windup_accion()
 	_apretar_defensivo_activo = false
@@ -2106,6 +2116,9 @@ func tomar_posesion(balon: Balon3D) -> void:
 	tiene_balon_en_manos = false
 	_tiempo_inmunidad_robo = t_proteccion_recepcion
 	balon.capturar_por(self)
+	if balon.portador_actual != self:
+		tiene_posesion = false
+		return
 	_actualizar_indicador_control_visual()
 	
 	if balon.receptor_destino == self:
@@ -2914,7 +2927,7 @@ func ejecutar_tiro(potencia: float = 0.5, tipo_tiro: int = TipoTiro.NORMAL, sin_
 		var dir_perp_imp: Vector3 = Vector3(0.0, 0.0, signo_curva_imp)
 		dir_perp_imp = (dir_perp_imp - dir_plana_imp * dir_perp_imp.dot(dir_plana_imp)).normalized()
 		var mag_curva_imp: float = (1.35 + factor_stat(efecto) * 0.85)
-		_balon_referencia.liberar_con_efecto_magnus(impulso_imp, dir_perp_imp * mag_curva_imp, int(equipo))
+		_balon_referencia.liberar_con_efecto_magnus(impulso_imp, dir_perp_imp * mag_curva_imp, int(equipo), self)
 		_notificar_disparo_a_arquero_rival(pos_origen_tiro, impulso_imp / maxf(0.1, _balon_referencia.mass))
 		if equipo == Equipo.LOCAL:
 			_emitir_anuncio_hud("¡DISPARO IMPRESIONANTE!")
@@ -2940,7 +2953,7 @@ func ejecutar_tiro(potencia: float = 0.5, tipo_tiro: int = TipoTiro.NORMAL, sin_
 		dir_perp_a_poste = (dir_perp_a_poste - dir_plana_avance * dir_perp_a_poste.dot(dir_plana_avance)).normalized()
 		var factor_efecto_curl: float = lerpf(0.8, 1.3, factor_stat(efecto))
 		var magnitud_curva: float = (2.2 + factor_stat(efecto) * 1.2) * factor_efecto_curl
-		_balon_referencia.liberar_con_efecto_magnus(impulso_colocado, dir_perp_a_poste * magnitud_curva, int(equipo))
+		_balon_referencia.liberar_con_efecto_magnus(impulso_colocado, dir_perp_a_poste * magnitud_curva, int(equipo), self)
 		_notificar_disparo_a_arquero_rival(pos_origen_tiro, impulso_colocado / maxf(0.1, _balon_referencia.mass))
 		if equipo == Equipo.LOCAL:
 			_emitir_anuncio_hud("¡TIRO COLOCADO CON ROSCA!")
@@ -2956,7 +2969,7 @@ func ejecutar_tiro(potencia: float = 0.5, tipo_tiro: int = TipoTiro.NORMAL, sin_
 		var fuerza_vert_vas: float = clampf(2.4 + potencia * 1.1, 2.4, 3.6)
 		var impulso_vaselina: Vector3 = dir_plana_vas * fuerza_base_vas + Vector3(0.0, fuerza_vert_vas, 0.0)
 		var cam_vas: Camera3D = get_viewport().get_camera_3d() if get_viewport() else null
-		_balon_referencia.liberar_cucharita(impulso_vaselina, cam_vas, int(equipo), false)
+		_balon_referencia.liberar_cucharita(impulso_vaselina, cam_vas, int(equipo), false, self)
 		_notificar_disparo_a_arquero_rival(pos_origen_tiro, impulso_vaselina / maxf(0.1, _balon_referencia.mass))
 		if equipo == Equipo.LOCAL:
 			_emitir_anuncio_hud("¡VASELINA / PICADITA!")
@@ -2976,7 +2989,7 @@ func ejecutar_tiro(potencia: float = 0.5, tipo_tiro: int = TipoTiro.NORMAL, sin_
 		var destino_tiro: Vector3 = Vector3(arco_x, elevacion_y, z_colocado)
 		var vector_tiro: Vector3 = (destino_tiro - pos_origen_tiro).normalized()
 		var impulso_final: Vector3 = (vector_tiro * vel_salida + Vector3(0.0, 0.25 + potencia * 0.25, 0.0)) * _balon_referencia.mass
-		_balon_referencia.liberar(impulso_final, int(equipo), false)
+		_balon_referencia.liberar(impulso_final, int(equipo), false, self)
 		_notificar_disparo_a_arquero_rival(pos_origen_tiro, impulso_final / maxf(0.1, _balon_referencia.mass))
 	
 	var orig_tiro_suelo: Vector3 = Vector3(pos_origen_tiro.x, 0.14, pos_origen_tiro.z)
@@ -3024,11 +3037,26 @@ func _calcular_velocidad_pase_hueco(potencia_norm: float) -> float:
 ## - TipoPase.ELEVADO (Swipe Up): Pase bombeado / sombrerito por el aire para superar piernas estiradas de defensores.
 ## - Activa automáticamente la mecánica "Pasa y Corre" (Give-and-Go / DESMARQUE_OFENSIVO) en el pasador.
 ## - Registra si es cesión con el pie de un jugador de campo (Regla Futsal: el portero no puede agarrarla con las manos).
+func _es_doble_penalti_en_ejecucion() -> bool:
+	var g: Node = get_tree().get_first_node_in_group("gestor_partido")
+	if g == null or not ("estado" in g):
+		return false
+	if int(g.estado) != int(GestorPartido.EstadoPartido.DOBLE_PENALTI):
+		return false
+	var b_dp: Balon3D = _obtener_balon_juego()
+	return _en_posicion_saque or (b_dp != null and b_dp.sacador_autorizado == self)
+
+
 func ejecutar_pase(potencia: float = 0.5, tipo_pase: int = TipoPase.RASO, sin_windup: bool = false) -> void:
 	var gestor_bloqueo: Node = get_tree().get_first_node_in_group("gestor_partido")
 	if gestor_bloqueo != null:
 		if ("esperando_pitazo_arbitro" in gestor_bloqueo and gestor_bloqueo.esperando_pitazo_arbitro) or ("_en_cinematica_falta" in gestor_bloqueo and gestor_bloqueo._en_cinematica_falta):
 			return
+	if _es_doble_penalti_en_ejecucion():
+		if equipo == Equipo.LOCAL:
+			_emitir_anuncio_hud("¡DOBLE PENALTI! OBLIGATORIO REMATE DIRECTO A PORTERÍA")
+		ejecutar_tiro(maxf(potencia, 0.72), TipoTiro.NORMAL, true)
+		return
 
 	var b_saque: Balon3D = _obtener_balon_juego()
 	var es_saque: bool = (b_saque != null and (b_saque.sacador_autorizado == self or _en_posicion_saque))
@@ -3115,13 +3143,15 @@ func ejecutar_pase(potencia: float = 0.5, tipo_pase: int = TipoPase.RASO, sin_wi
 		if tipo_pase == TipoPase.ELEVADO:
 			var cam_pase: Camera3D = get_viewport().get_camera_3d() if get_viewport() else null
 			var imp_base_elev: Vector3 = dir_pase * (vel_pase * _balon_referencia.mass) + Vector3(0.0, vy_elevado * _balon_referencia.mass, 0.0)
-			_balon_referencia.liberar_cucharita(imp_base_elev, cam_pase, int(equipo), es_pase_pie_campo)
+			_balon_referencia.liberar_cucharita(imp_base_elev, cam_pase, int(equipo), es_pase_pie_campo, self)
 		elif tipo_pase == TipoPase.IMPRESIONANTE:
 			var imp_pase_imp: Vector3 = (dir_pase * vel_pase + Vector3(0.0, 0.72 if dist_comp > 7.5 else 0.12, 0.0)) * _balon_referencia.mass
 			_balon_referencia.liberar_pase_raso(imp_pase_imp, int(equipo), es_pase_pie_campo, self)
 		else:
 			var impulso_pase: Vector3 = dir_pase * (vel_pase * _balon_referencia.mass)
 			_balon_referencia.liberar_pase_raso(impulso_pase, int(equipo), es_pase_pie_campo, self)
+		if era_saque_mano:
+			_balon_referencia.registrar_liberacion_manos_portero(int(equipo))
 		
 		_notificar_linea_accion_hud(
 			"PASE_IMPRESIONANTE" if tipo_pase == TipoPase.IMPRESIONANTE else "PASE",
@@ -3163,7 +3193,7 @@ func ejecutar_pase(potencia: float = 0.5, tipo_pase: int = TipoPase.RASO, sin_wi
 			var vy_elev: float = lerpf(5.75, 6.85, clampf(potencia, 0.0, 1.0))
 			var cam_p: Camera3D = get_viewport().get_camera_3d() if get_viewport() else null
 			var imp_elev: Vector3 = dir_defecto * (vel_def * _balon_referencia.mass) + Vector3(0.0, vy_elev * _balon_referencia.mass, 0.0)
-			_balon_referencia.liberar_cucharita(imp_elev, cam_p, int(equipo), es_pase_pie_campo)
+			_balon_referencia.liberar_cucharita(imp_elev, cam_p, int(equipo), es_pase_pie_campo, self)
 			if equipo == Equipo.LOCAL:
 				_emitir_anuncio_hud("¡PASE ELEVADO / SOMBRERITO!")
 		else:
@@ -3171,6 +3201,8 @@ func ejecutar_pase(potencia: float = 0.5, tipo_pase: int = TipoPase.RASO, sin_wi
 			_balon_referencia.liberar_pase_raso(imp_def, int(equipo), es_pase_pie_campo, self)
 			if tipo_pase == TipoPase.IMPRESIONANTE and equipo == Equipo.LOCAL:
 				_emitir_anuncio_hud("¡PASE IMPRESIONANTE!")
+		if era_saque_mano:
+			_balon_referencia.registrar_liberacion_manos_portero(int(equipo))
 		var dest_def_hud: Vector3 = Vector3(pos_origen_def.x, 0.14, pos_origen_def.z) + dir_defecto * lerpf(5.0, 11.0, clampf(potencia, 0.0, 1.0))
 		_notificar_linea_accion_hud(
 			"PASE_IMPRESIONANTE" if tipo_pase == TipoPase.IMPRESIONANTE else "PASE",
@@ -3315,6 +3347,11 @@ func ejecutar_pase_hueco(potencia: float = 0.5, tipo_hueco: int = TipoHueco.FILT
 	if gestor_bloqueo != null:
 		if ("esperando_pitazo_arbitro" in gestor_bloqueo and gestor_bloqueo.esperando_pitazo_arbitro) or ("_en_cinematica_falta" in gestor_bloqueo and gestor_bloqueo._en_cinematica_falta):
 			return
+	if _es_doble_penalti_en_ejecucion():
+		if equipo == Equipo.LOCAL:
+			_emitir_anuncio_hud("¡DOBLE PENALTI! OBLIGATORIO REMATE DIRECTO A PORTERÍA")
+		ejecutar_tiro(maxf(potencia, 0.72), TipoTiro.NORMAL, true)
+		return
 
 	var b_saque: Balon3D = _obtener_balon_juego()
 	var es_saque: bool = (b_saque != null and (b_saque.sacador_autorizado == self or _en_posicion_saque))
@@ -3400,13 +3437,15 @@ func ejecutar_pase_hueco(potencia: float = 0.5, tipo_hueco: int = TipoHueco.FILT
 			var vel_horiz_h: float = clampf(dist_hueco / maxf(0.4, t_vuelo_h), 7.5, 16.5)
 			var cam_h: Camera3D = get_viewport().get_camera_3d() if get_viewport() else null
 			var imp_h_elev: Vector3 = dir_hueco * (vel_horiz_h * _balon_referencia.mass) + Vector3(0.0, vy_h_elev * _balon_referencia.mass, 0.0)
-			_balon_referencia.liberar_cucharita(imp_h_elev, cam_h, int(equipo), es_pase_pie_campo)
+			_balon_referencia.liberar_cucharita(imp_h_elev, cam_h, int(equipo), es_pase_pie_campo, self)
 			if equipo == Equipo.LOCAL:
 				_emitir_anuncio_hud("¡PASE AL HUECO ELEVADO!")
 		else:
-			_balon_referencia.liberar_al_hueco(dir_hueco * fuerza + Vector3(0.0, 0.10, 0.0), p_destino, int(equipo), es_pase_pie_campo)
+			_balon_referencia.liberar_al_hueco(dir_hueco * fuerza + Vector3(0.0, 0.10, 0.0), p_destino, int(equipo), es_pase_pie_campo, self)
 			if tipo_hueco == TipoHueco.IMPRESIONANTE and equipo == Equipo.LOCAL:
 				_emitir_anuncio_hud("¡PASE AL HUECO IMPRESIONANTE!")
+		if era_saque_mano:
+			_balon_referencia.registrar_liberacion_manos_portero(int(equipo))
 		_notificar_linea_accion_hud(
 			"HUECO_IMPRESIONANTE" if tipo_hueco == TipoHueco.IMPRESIONANTE else "HUECO",
 			Vector3(pos_origen.x, 0.14, pos_origen.z),
@@ -3649,6 +3688,13 @@ func _chequear_contacto_fisico_falta() -> void:
 			if rival and rival.equipo != equipo and not rival.esta_expulsado and not rival._en_barrida:
 				# Si el rival es el portador del balón, nosotros (defensor en carrera agresiva) somos el infractor
 				if rival.tiene_posesion:
+					if rival.posicion_tactica == "PORTERO" and (rival.tiene_balon_en_manos or rival._estado == EstadoJugador.SAQUE_MANO):
+						_cooldown_falta_contacto = 1.5
+						rival._cooldown_falta_contacto = 1.5
+						var gestor_obs: GestorPartido = get_tree().get_first_node_in_group("gestor_partido") as GestorPartido
+						if gestor_obs != null:
+							gestor_obs.registrar_falta_indirecta(int(equipo), global_position, "¡OBSTRUCCIÓN AL SAQUE DEL PORTERO! TIRO LIBRE INDIRECTO")
+						break
 					_cooldown_falta_contacto = 1.5
 					rival._cooldown_falta_contacto = 1.5
 					rival._t_aturdimiento = 0.35
@@ -3894,7 +3940,13 @@ func _buscar_mejor_receptor(direccion: Vector3, potencia_norm: float = 0.5) -> J
 		
 		# El portero solo es elegible si un jugador de campo apunta claramente hacia su propio arco
 		if jug.posicion_tactica == "PORTERO":
-			if posicion_tactica != "PORTERO" and apunta_atras_al_arquero and similitud_angulo > 0.55:
+			var bloquear_cesion_ia: bool = false
+			if not es_controlado and _balon_referencia != null and is_instance_valid(_balon_referencia):
+				var eq_gk_rec: int = int(jug.equipo)
+				var gk_en_propia: bool = (eq_gk_rec == 0 and jug.global_position.x < 0.0) or (eq_gk_rec == 1 and jug.global_position.x > 0.0)
+				if gk_en_propia and _balon_referencia.portero_ya_jugo_sin_rival[eq_gk_rec]:
+					bloquear_cesion_ia = true
+			if not bloquear_cesion_ia and posicion_tactica != "PORTERO" and apunta_atras_al_arquero and similitud_angulo > 0.55:
 				var puntaje_arq: float = similitud_angulo * 2.2 - (dist * 0.025)
 				if puntaje_arq > mejor_puntuacion:
 					mejor_puntuacion = puntaje_arq

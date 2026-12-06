@@ -99,6 +99,13 @@ var color_rect_fade: ColorRect = null
 var _canvas_layer_fade: CanvasLayer = null
 var _posicionamiento_falta_completado: bool = false
 var _reiniciando_jugada_ofensiva: bool = false
+var _arbitro_senal_indirecto_activo: bool = false
+var _tiempo_control_portero_propio: float = 0.0
+var _portero_controlando_propio: Jugador3D = null
+var _ultimo_tiro_fue_doble_penalti: bool = false
+var _pos_ultimo_doble_penalti: Vector3 = Vector3.ZERO
+var _equipo_ultimo_doble_penalti: int = -1
+var _num_falta_ultimo_doble_penalti: int = 6
 
 var _t_penal_ia_pausa: float = 0.0
 var _en_carrera_penal_ia: bool = false
@@ -222,8 +229,13 @@ func _conectar_balon() -> void:
 	var balones: Array[Node] = get_tree().get_nodes_in_group("balon")
 	if not balones.is_empty():
 		_balon = balones[0] as Balon3D
-		if _balon and not _balon.balon_liberado.is_connected(_on_balon_liberado):
-			_balon.balon_liberado.connect(_on_balon_liberado)
+		if _balon:
+			if not _balon.balon_liberado.is_connected(_on_balon_liberado):
+				_balon.balon_liberado.connect(_on_balon_liberado)
+			if not _balon.infraccion_doble_toque_saque.is_connected(_on_balon_infraccion_doble_toque_saque):
+				_balon.infraccion_doble_toque_saque.connect(_on_balon_infraccion_doble_toque_saque)
+			if not _balon.atajada_realizada.is_connected(_on_balon_atajada_realizada):
+				_balon.atajada_realizada.connect(_on_balon_atajada_realizada)
 
 
 func _cambiar_estado(nuevo_estado: EstadoPartido) -> void:
@@ -267,10 +279,39 @@ func es_penal_activo() -> bool:
 	return estado == EstadoPartido.TIRO_PENAL
 
 
+static func esta_dentro_area_6m(pos: Vector3, equipo_defensor_area: int) -> bool:
+	var x_meta: float = -20.0 if equipo_defensor_area == 0 else 20.0
+	var prof_x: float = absf(pos.x - x_meta)
+	if (equipo_defensor_area == 0 and pos.x < x_meta) or (equipo_defensor_area == 1 and pos.x > x_meta):
+		return false
+	if prof_x > 6.0:
+		return false
+	if absf(pos.z) <= 1.50:
+		return true
+	var z_poste: float = 1.50 if pos.z > 0.0 else -1.50
+	return Vector2(prof_x, pos.z - z_poste).length() <= 6.0
+
+
+static func calcular_punto_arco_6m_mas_cercano(pos_infraccion: Vector3, equipo_defensor_area: int) -> Vector3:
+	var x_meta: float = -20.0 if equipo_defensor_area == 0 else 20.0
+	var signo_hacia_campo: float = 1.0 if equipo_defensor_area == 0 else -1.0
+	if absf(pos_infraccion.z) <= 1.50:
+		return Vector3(x_meta + signo_hacia_campo * 6.0, 0.25, pos_infraccion.z)
+	var z_poste: float = 1.50 if pos_infraccion.z >= 0.0 else -1.50
+	var prof_x: float = maxf(0.0, (pos_infraccion.x - x_meta) * signo_hacia_campo)
+	var vec_radial: Vector2 = Vector2(prof_x, pos_infraccion.z - z_poste)
+	if vec_radial.length_squared() < 0.001:
+		vec_radial = Vector2(1.0, signf(z_poste) * 0.25).normalized()
+	else:
+		vec_radial = vec_radial.normalized()
+	var x_borde: float = x_meta + signo_hacia_campo * (vec_radial.x * 6.0)
+	var z_borde: float = clampf(z_poste + vec_radial.y * 6.0, -7.45, 7.45)
+	return Vector3(x_borde, 0.25, z_borde)
+
+
 func _es_posicion_area_penal_rival(pos: Vector3, equipo_atacante: int) -> bool:
-	if equipo_atacante == 0:
-		return pos.x >= 13.95 and absf(pos.z) <= 3.65
-	return pos.x <= -13.95 and absf(pos.z) <= 3.65
+	var equipo_defensor: int = 1 if equipo_atacante == 0 else 0
+	return esta_dentro_area_6m(pos, equipo_defensor)
 
 
 func cambiar_lanzador_penal() -> Jugador3D:
@@ -472,6 +513,13 @@ func _physics_process(delta: float) -> void:
 	if _balon != null and is_instance_valid(_balon):
 		es_tiro_indirecto = _balon.es_tiro_indirecto
 		toques_en_jugada = _balon.toques_en_jugada
+		if _ultimo_tiro_fue_doble_penalti and estado == EstadoPartido.EN_JUEGO and (toques_en_jugada >= 2 or _balon.esta_siendo_conducido()):
+			_ultimo_tiro_fue_doble_penalti = false
+	if _arbitro_senal_indirecto_activo:
+		var debe_limpiar_senal: bool = (estado != EstadoPartido.TIRO_LIBRE and estado != EstadoPartido.EN_JUEGO) or (estado == EstadoPartido.EN_JUEGO and (toques_en_jugada >= 2 or not es_tiro_indirecto))
+		if debe_limpiar_senal:
+			_arbitro_senal_indirecto_activo = false
+			_limpiar_figura_arbitro()
 	
 	_actualizar_estado_posesion_hud(false)
 	if estado == EstadoPartido.ENTRENAMIENTO:
@@ -491,7 +539,13 @@ func _physics_process(delta: float) -> void:
 			_replay_buffer.registrar_frame(delta, _balon, get_tree().get_nodes_in_group("jugadores_futsal"))
 	
 	if (estado == EstadoPartido.EN_JUEGO and not _en_cinematica_falta and not esperando_pitazo_arbitro) or estado == EstadoPartido.ENTRADA_EQUIPOS or estado == EstadoPartido.TIEMPO_MUERTO:
-		cuenta_regresiva_4s_actualizada.emit(0.0, false)
+		var estado_4s_gk: int = 0
+		if estado == EstadoPartido.EN_JUEGO:
+			estado_4s_gk = _actualizar_regla_4s_portero_en_juego(delta)
+			if estado_4s_gk == 2:
+				return
+		if estado_4s_gk == 0:
+			cuenta_regresiva_4s_actualizada.emit(0.0, false)
 		if estado == EstadoPartido.EN_JUEGO and _balon and not _balon.esta_fuera_de_juego:
 			var pos_b: Vector3 = _balon.global_position
 			if absf(pos_b.x) >= 20.05:
@@ -551,6 +605,47 @@ func _physics_process(delta: float) -> void:
 		cuenta_regresiva_4s_actualizada.emit(4.0, false)
 	else:
 		cuenta_regresiva_4s_actualizada.emit(0.0, false)
+
+
+## Regla Oficial FIFA Futsal: El portero no puede controlar el balón más de 4s en su propia mitad (manos o pies).
+## Retorna 0 si no aplica, 1 si está contando activamente, 2 si acaba de pitar Tiro Libre Indirecto.
+func _actualizar_regla_4s_portero_en_juego(delta: float) -> int:
+	if modo_entrenamiento or es_entrenamiento_ofensivo_activo() or es_partido_practica_activo():
+		_portero_controlando_propio = null
+		_tiempo_control_portero_propio = 0.0
+		return 0
+	if _balon == null or not is_instance_valid(_balon) or not _balon.esta_siendo_conducido() or not (_balon.portador_actual is Jugador3D):
+		_portero_controlando_propio = null
+		_tiempo_control_portero_propio = 0.0
+		return 0
+
+	var port: Jugador3D = _balon.portador_actual as Jugador3D
+	if port == null or not is_instance_valid(port) or port.posicion_tactica != "PORTERO":
+		_portero_controlando_propio = null
+		_tiempo_control_portero_propio = 0.0
+		return 0
+
+	var eq_p: int = int(port.equipo)
+	var en_campo_propio: bool = (eq_p == 0 and port.global_position.x < 0.0) or (eq_p == 1 and port.global_position.x > 0.0)
+	if not en_campo_propio:
+		_portero_controlando_propio = null
+		_tiempo_control_portero_propio = 0.0
+		return 0
+
+	if _portero_controlando_propio != port:
+		_portero_controlando_propio = port
+		_tiempo_control_portero_propio = 0.0
+	_tiempo_control_portero_propio += delta
+	if eq_p == 1 and _tiempo_control_portero_propio >= 2.85:
+		port._cooldown_decision_ia = 0.0
+	cuenta_regresiva_4s_actualizada.emit(maxf(0.0, 4.0 - _tiempo_control_portero_propio), true)
+	if _tiempo_control_portero_propio >= 4.0:
+		var pos_inf: Vector3 = port.global_position
+		_portero_controlando_propio = null
+		_tiempo_control_portero_propio = 0.0
+		registrar_falta_indirecta(eq_p, pos_inf, "¡4 SEGUNDOS DEL PORTERO EN CAMPO PROPIO! TIRO LIBRE INDIRECTO")
+		return 2
+	return 1
 
 
 # ==============================================================================
@@ -775,6 +870,9 @@ func iniciar_saque_centro(equipo_sacador: int = 0) -> void:
 		_conectar_balon()
 	
 	_sancionando_4s = false
+	_ultimo_tiro_fue_doble_penalti = false
+	_tiempo_control_portero_propio = 0.0
+	_portero_controlando_propio = null
 	_equipo_sacador = equipo_sacador
 	_pos_saque = Vector3(0.0, 0.25, 0.0)
 	_cambiar_estado(EstadoPartido.SAQUE_CENTRO)
@@ -885,6 +983,9 @@ func iniciar_reanudacion(tipo: EstadoPartido, pos: Vector3, equipo_sacador: int,
 		_conectar_balon()
 	
 	_sancionando_4s = false
+	_ultimo_tiro_fue_doble_penalti = false
+	_tiempo_control_portero_propio = 0.0
+	_portero_controlando_propio = null
 	_equipo_sacador = equipo_sacador
 	_pos_saque = pos
 	if tipo == EstadoPartido.SAQUE_ESQUINA:
@@ -924,6 +1025,7 @@ func iniciar_reanudacion(tipo: EstadoPartido, pos: Vector3, equipo_sacador: int,
 	
 	if _balon:
 		_balon.configurar_saque_reglamentario(_pos_saque, sacador, es_tiro_indirecto)
+		_balon.proviene_de_saque_banda_equipo = equipo_sacador if tipo == EstadoPartido.SAQUE_BANDA else -1
 	
 	if sacador != null:
 		var dir_hacia_campo: Vector3 = Vector3(1.0 if equipo_sacador == 0 else -1.0, 0.0, 0.0)
@@ -990,6 +1092,16 @@ func iniciar_reanudacion(tipo: EstadoPartido, pos: Vector3, equipo_sacador: int,
 	
 	_esperando_toque = true
 	_timer_timeout = t_timeout_saque
+	if tipo == EstadoPartido.TIRO_LIBRE and es_tiro_indirecto and not modo_entrenamiento and not es_entrenamiento_ofensivo_activo() and not es_partido_practica_activo():
+		_limpiar_figura_arbitro()
+		_figura_arbitro_instancia = FiguraArbitro3DClass.new()
+		var cont_arb_ind: Node = get_parent() if get_parent() else self
+		cont_arb_ind.add_child(_figura_arbitro_instancia)
+		_figura_arbitro_instancia.aparecer_senal_tiro_indirecto(_pos_saque)
+		_arbitro_senal_indirecto_activo = true
+	elif _arbitro_senal_indirecto_activo:
+		_arbitro_senal_indirecto_activo = false
+		_limpiar_figura_arbitro()
 	if tipo == EstadoPartido.TIRO_LIBRE:
 		_configurar_barrera_y_posicionamiento_tiro_libre(equipo_sacador, _pos_saque)
 	elif tipo == EstadoPartido.SAQUE_ESQUINA:
@@ -1772,18 +1884,50 @@ func _on_gol_anotado(equipo_anotador: int) -> void:
 		print("[ARBITRO] Gol anotado por el equipo en inferioridad numérica: la sanción de 2 min NO se cancela y el reloj continúa.")
 
 
+## Sanciona una falta técnica con Tiro Libre Indirecto (SIN sumar falta acumulable al equipo infractor).
+## Si la infracción ocurrió dentro del área de 6m del infractor, el balón se sitúa radialmente sobre el borde del área de 6m.
+func registrar_falta_indirecta(equipo_infractor: int, pos_infraccion: Vector3, motivo_hud: String = "¡FALTA TÉCNICA! TIRO LIBRE INDIRECTO") -> void:
+	if modo_entrenamiento or es_entrenamiento_ofensivo_activo() or es_partido_practica_activo():
+		return
+	if estado != EstadoPartido.EN_JUEGO or _en_cinematica_falta or esperando_pitazo_arbitro:
+		return
+	var equipo_favorecido: int = 1 if equipo_infractor == 0 else 0
+	var pos_tl: Vector3 = Vector3(clampf(pos_infraccion.x, -19.2, 19.2), 0.25, clampf(pos_infraccion.z, -9.2, 9.2))
+	if esta_dentro_area_6m(pos_infraccion, equipo_infractor):
+		pos_tl = calcular_punto_arco_6m_mas_cercano(pos_infraccion, equipo_infractor)
+	_reproducir_pitido_arbitral()
+	_emitir_anuncio_hud(motivo_hud)
+	iniciar_reanudacion(EstadoPartido.TIRO_LIBRE, pos_tl, equipo_favorecido, true)
+
+
 ## Sanciona la Regla Oficial de Futsal de Cesión al Portero:
 ## Si el portero toca el balón con las manos tras un pase intencional con el pie de un compañero,
 ## el árbitro señala Tiro Libre Indirecto a favor del rival sobre la línea del área de 6 metros.
 func sancionar_cesion_portero_manos(equipo_infractor: int, pos_infraccion: Vector3) -> void:
-	if estado != EstadoPartido.EN_JUEGO:
+	registrar_falta_indirecta(equipo_infractor, pos_infraccion, "¡CESIÓN AL PORTERO (MANOS)! TIRO LIBRE INDIRECTO")
+
+
+func _on_balon_infraccion_doble_toque_saque(infractor: Jugador3D, pos_contacto: Vector3) -> void:
+	if infractor == null or not is_instance_valid(infractor) or estado != EstadoPartido.EN_JUEGO:
 		return
-	var equipo_favorecido: int = 1 if equipo_infractor == 0 else 0
-	var x_linea_area: float = -14.0 if equipo_infractor == 0 else 14.0
-	var z_linea_area: float = clampf(pos_infraccion.z, -3.2, 3.2)
-	_reproducir_pitido_arbitral()
-	_emitir_anuncio_hud("¡CESIÓN AL PORTERO (MANOS)! TIRO LIBRE INDIRECTO")
-	iniciar_reanudacion(EstadoPartido.TIRO_LIBRE, Vector3(x_linea_area, 0.25, z_linea_area), equipo_favorecido, true)
+	registrar_falta_indirecta(int(infractor.equipo), pos_contacto, "¡DOBLE TOQUE EN EL SAQUE! TIRO LIBRE INDIRECTO")
+
+
+func _on_balon_atajada_realizada(_zona: String, _nombre_arquero: String) -> void:
+	if not _ultimo_tiro_fue_doble_penalti or estado != EstadoPartido.EN_JUEGO:
+		return
+	_ultimo_tiro_fue_doble_penalti = false
+	var eq_def: int = 1 if _equipo_ultimo_doble_penalti == 0 else 0
+	var gk_def: Jugador3D = _obtener_portero(eq_def)
+	if gk_def == null or not is_instance_valid(gk_def):
+		return
+	var d_adelanto: float = Vector2(gk_def.global_position.x - _pos_ultimo_doble_penalti.x, gk_def.global_position.z - _pos_ultimo_doble_penalti.z).length()
+	if d_adelanto < 4.92:
+		gk_def.tarjetas_amarillas += 1
+		tarjeta_mostrada.emit(gk_def, "AMARILLA", 4.0)
+		_reproducir_pitido_arbitral()
+		_emitir_anuncio_hud("¡ADELANTAMIENTO DEL PORTERO (<5M)! AMARILLA Y REPETICIÓN DOBLE PENALTI")
+		iniciar_doble_penalti(_equipo_ultimo_doble_penalti, _num_falta_ultimo_doble_penalti, _pos_ultimo_doble_penalti)
 
 
 ## Sanciona infracción reglamentaria por mano deliberada o posición antinatural en la barrera defensiva.
@@ -1821,6 +1965,12 @@ func iniciar_doble_penalti(equipo_ejecutor: int, num_falta: int = 6, pos_falta: 
 		_conectar_balon()
 	
 	_sancionando_4s = false
+	_ultimo_tiro_fue_doble_penalti = true
+	_equipo_ultimo_doble_penalti = equipo_ejecutor
+	_num_falta_ultimo_doble_penalti = num_falta
+	if _arbitro_senal_indirecto_activo:
+		_arbitro_senal_indirecto_activo = false
+		_limpiar_figura_arbitro()
 	_equipo_sacador = equipo_ejecutor
 	es_tiro_indirecto = false
 	toques_en_jugada = 0
@@ -1842,6 +1992,7 @@ func iniciar_doble_penalti(equipo_ejecutor: int, num_falta: int = 6, pos_falta: 
 	else:
 		_pos_saque = Vector3(x_segundo_penal, 0.25, 0.0)
 		_emitir_anuncio_hud("¡%dª FALTA! ¡DOBLE PENALTI A 10M SIN BARRERA!" % num_falta)
+	_pos_ultimo_doble_penalti = _pos_saque
 	
 	var todos: Array[Node] = get_tree().get_nodes_in_group("jugadores_futsal")
 	for n: Node in todos:
@@ -2146,8 +2297,8 @@ func _sancionar_regla_4_segundos() -> void:
 	if estado_previo == EstadoPartido.SAQUE_META:
 		# Si el portero demora más de 4s: tiro libre indirecto para el rival al borde del área de 6m
 		_emitir_anuncio_hud("¡TIEMPO AGOTADO (4S) DEL PORTERO! TIRO LIBRE INDIRECTO RIVAL")
-		var x_borde_area: float = -13.8 if equipo_infractor == 0 else 13.8
-		iniciar_reanudacion(EstadoPartido.TIRO_LIBRE, Vector3(x_borde_area, 0.25, 0.0), equipo_beneficiado, true)
+		var pos_borde_area: Vector3 = calcular_punto_arco_6m_mas_cercano(pos_anterior, equipo_infractor)
+		iniciar_reanudacion(EstadoPartido.TIRO_LIBRE, pos_borde_area, equipo_beneficiado, true)
 	elif estado_previo == EstadoPartido.TIRO_LIBRE or estado_previo == EstadoPartido.DOBLE_PENALTI or estado_previo == EstadoPartido.TIRO_PENAL:
 		# En tiro libre: si vence la cuenta de 4s, se concede tiro libre indirecto al equipo rival en el mismo punto
 		_emitir_anuncio_hud("¡TIEMPO AGOTADO (4S)! TIRO LIBRE INDIRECTO RIVAL")
@@ -2301,6 +2452,13 @@ func validar_y_procesar_gol(equipo_que_anoto: int) -> bool:
 
 		es_tiro_indirecto = _balon.es_tiro_indirecto
 		toques_en_jugada = _balon.toques_en_jugada
+		if _balon.toques_en_jugada <= 1 and _balon.equipo_ejecutor_saque != -1 and _balon.equipo_ejecutor_saque != equipo_que_anoto:
+			_reproducir_pitido_arbitral()
+			_emitir_anuncio_hud("¡AUTOGOL DIRECTO DE SAQUE ANULADO! SAQUE DE ESQUINA")
+			var x_c: float = 19.55 if equipo_que_anoto == 0 else -19.55
+			var z_c: float = 9.55 if _balon.global_position.z >= 0.0 else -9.55
+			iniciar_reanudacion(EstadoPartido.SAQUE_ESQUINA, Vector3(x_c, 0.143, z_c), equipo_que_anoto, false)
+			return false
 		if not _balon.es_gol_valido_reglamentario():
 			_reproducir_pitido_arbitral()
 			_emitir_anuncio_hud("¡GOL ANULADO! TIRO INDIRECTO SIN 2° TOQUE — SAQUE DE META")
