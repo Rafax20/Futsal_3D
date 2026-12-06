@@ -114,14 +114,20 @@ rings = 1
 [sub_resource type="QuadMesh" id="QuadMesh_red_fondo"]
 material = SubResource("ShaderMaterial_red_fondo")
 size = Vector2(3.08, 2.028)
+subdivide_width = 18
+subdivide_depth = 12
 
 [sub_resource type="QuadMesh" id="QuadMesh_red_techo"]
 material = SubResource("ShaderMaterial_red_techo")
 size = Vector2(3.08, 0.8)
+subdivide_width = 16
+subdivide_depth = 8
 
 [sub_resource type="QuadMesh" id="QuadMesh_red_lat"]
 material = SubResource("ShaderMaterial_red_lat")
 size = Vector2(0.84, 2.02)
+subdivide_width = 10
+subdivide_depth = 12
 
 [node name="Porteria3D" type="Node3D" groups=["porteria"]]
 script = ExtResource("1_porteria3d_script")

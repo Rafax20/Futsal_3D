@@ -63,6 +63,7 @@ signal cuenta_regresiva_4s_actualizada(segundos_restantes: float, activa: bool)
 @onready var contenedor_jugadores: Node3D = $Jugadores as Node3D
 @onready var indicador_circulo_verde: Node3D = $IndicadorPosicionBalon as Node3D
 @onready var area_gol_der: Area3D = ($PorteriaDerecha/GoalTrigger if has_node("PorteriaDerecha/GoalTrigger") else get_node_or_null("AreaGolDerecha")) as Area3D
+@onready var area_gol_izq: Area3D = ($PorteriaIzquierda/GoalTrigger if has_node("PorteriaIzquierda/GoalTrigger") else get_node_or_null("AreaGolIzquierda")) as Area3D
 @onready var timer_saque_4s: Timer = get_node_or_null("TimerSaque4s") as Timer
 
 # Referencias a jugadores en escena
@@ -108,6 +109,8 @@ signal cuenta_regresiva_4s_actualizada(segundos_restantes: float, activa: bool)
 var _tiempo_posesion_defensiva: float = 0.0
 var _limite_tiempo_posesion_defensiva: float = 1.5
 var _tiempo_sin_movimiento_balon: float = 0.0
+var _tiempo_banner_vivo: float = 0.0
+const TIEMPO_MAX_LIVE_PLAY_S: float = 9.0
 
 # Estado interno del entrenamiento y reglas FIFA/IFAB
 var estado_actual: EstadoEntrenamiento = EstadoEntrenamiento.SELECCION_POSICION
@@ -231,6 +234,8 @@ func _ready() -> void:
 	
 	if area_gol_der and not area_gol_der.body_entered.is_connected(_on_area_gol_derecha_body_entered):
 		area_gol_der.body_entered.connect(_on_area_gol_derecha_body_entered)
+	if area_gol_izq and not area_gol_izq.body_entered.is_connected(_on_area_gol_izquierda_body_entered):
+		area_gol_izq.body_entered.connect(_on_area_gol_izquierda_body_entered)
 	
 	if capa_trazo_swipe and not capa_trazo_swipe.draw.is_connected(_on_capa_trazo_swipe_draw):
 		capa_trazo_swipe.draw.connect(_on_capa_trazo_swipe_draw)
@@ -483,6 +488,9 @@ func _entrar_estado_seleccion_posicion(inmediato: bool = false) -> void:
 	_vel_follow_through_tl = Vector3.ZERO
 	_intensidad_folha_pendiente = 0.0
 	_tiempo_post_impacto = 0.0
+	_tiempo_posesion_defensiva = 0.0
+	_tiempo_sin_movimiento_balon = 0.0
+	_tiempo_banner_vivo = 0.0
 	_ultimo_mensaje_atajada = ""
 	_jugador_activo_actual = lanzador
 	_kicker_en_cooldown = null
@@ -501,6 +509,8 @@ func _entrar_estado_seleccion_posicion(inmediato: bool = false) -> void:
 	_puntos_arco_3d_bloqueado.clear()
 	if _indicador_cono_pase:
 		_indicador_cono_pase.visible = false
+	if label_guia_swipe:
+		label_guia_swipe.visible = false
 	if touch_controls:
 		touch_controls.visible = false
 		touch_controls.set_process_input(false)
@@ -667,6 +677,9 @@ func _iniciar_estado_ejecucion() -> void:
 	_vel_follow_through_tl = Vector3.ZERO
 	_intensidad_folha_pendiente = 0.0
 	_tiempo_post_impacto = 0.0
+	_tiempo_posesion_defensiva = 0.0
+	_tiempo_sin_movimiento_balon = 0.0
+	_tiempo_banner_vivo = 0.0
 	_kicker_en_cooldown = null
 	_t_cooldown_golpeo = 0.0
 	_barrera_en_ventana = false
@@ -2320,6 +2333,7 @@ func _iniciar_live_play(motivo: String) -> void:
 		label_guia_swipe.visible = true
 		label_guia_swipe.text = "¡JUEGO EN VIVO! DISPUTA EL REBOTE Y CONTINÚA LA JUGADA"
 	_mostrar_banner_resultado(motivo)
+	_tiempo_banner_vivo = 2.2
 
 
 ## Rompe la formación de barrera: los defensores pasan a la IA defensiva normal de marcaje y despeje
@@ -2376,6 +2390,14 @@ func _procesar_live_play(delta: float) -> void:
 		return
 
 	_tiempo_post_impacto += delta
+	if _tiempo_banner_vivo > 0.0:
+		_tiempo_banner_vivo = maxf(0.0, _tiempo_banner_vivo - delta)
+		if _tiempo_banner_vivo <= 0.0:
+			if banner_resultado:
+				banner_resultado.visible = false
+			if label_guia_swipe:
+				label_guia_swipe.visible = false
+
 	var pos_b: Vector3 = balon.global_position
 	var vel_lineal: float = balon.linear_velocity.length()
 
@@ -2388,21 +2410,33 @@ func _procesar_live_play(delta: float) -> void:
 			_regresar_camara_pendiente = false
 			camara.regresar_a_broadcast(0.26)
 
-	# Condiciones terminales 2: el balón sale por línea de banda o de fondo
+	# Condiciones terminales 2: gol en arco propio (contraataque rival), arco rival o salida por cal
+	if pos_b.x <= -19.95 and Porteria3D.esta_dentro_marco_gol(pos_b.y, pos_b.z):
+		balon.esta_fuera_de_juego = true
+		_iniciar_ciclo_fin_jugada("¡CONTRAATAQUE RIVAL! REINICIANDO TIRO LIBRE")
+		return
+	if pos_b.x >= 20.00 and Porteria3D.esta_dentro_marco_gol(pos_b.y, pos_b.z):
+		_on_area_gol_derecha_body_entered(balon)
+		if estado_actual == EstadoEntrenamiento.TRANSICION_FADE:
+			return
 	if absf(pos_b.x) >= 20.05:
 		var dentro_marco: bool = Porteria3D.esta_dentro_marco_gol(pos_b.y, pos_b.z)
 		if not dentro_marco:
 			balon.esta_fuera_de_juego = true
-			_iniciar_ciclo_fin_jugada("¡FUERA! SAQUE DE PUERTA")
+			_iniciar_ciclo_fin_jugada("¡FUERA EN CAMPO PROPIO! REINICIANDO" if pos_b.x < 0.0 else "¡FUERA! SAQUE DE PUERTA")
 			return
 	if absf(pos_b.z) > 10.08:
+		balon.esta_fuera_de_juego = true
 		_iniciar_ciclo_fin_jugada("¡FUERA DE BANDA!")
 		return
 
-	# Condiciones terminales 3: arquero asegura en manos, o rival controla de forma limpia > 2.0 s
+	# Condiciones terminales 3: arquero asegura en manos, despeje hacia mitad propia o posesión rival > 2.0 s
 	var portador: Jugador3D = null
 	if balon.esta_siendo_conducido() and balon.portador_actual != null and is_instance_valid(balon.portador_actual):
 		portador = balon.portador_actual as Jugador3D
+	if pos_b.x < -2.5 and (portador == null or portador.equipo != Jugador3D.Equipo.LOCAL):
+		_iniciar_ciclo_fin_jugada("¡DESPEJE DEFENSIVO! REINICIANDO TIRO LIBRE")
+		return
 	if portador != null and portador.equipo != Jugador3D.Equipo.LOCAL:
 		if portador.tiene_balon_en_manos:
 			_iniciar_ciclo_fin_jugada(_ultimo_mensaje_atajada if _ultimo_mensaje_atajada != "" else "¡EL ARQUERO ATRAPA Y ASEGURA EL BALÓN!")
@@ -2411,14 +2445,26 @@ func _procesar_live_play(delta: float) -> void:
 		if _tiempo_posesion_defensiva >= LIMITE_POSESION_RIVAL_S:
 			_iniciar_ciclo_fin_jugada(_ultimo_mensaje_atajada if _ultimo_mensaje_atajada != "" else "RECUPERACIÓN DEFENSIVA")
 			return
-	else:
+	elif portador != null and portador.equipo == Jugador3D.Equipo.LOCAL:
 		_tiempo_posesion_defensiva = 0.0
+	else:
+		if balon.ultimo_toque_equipo != 0 and balon.linear_velocity.x < -1.5:
+			_tiempo_posesion_defensiva += delta * 0.5
+			if _tiempo_posesion_defensiva >= LIMITE_POSESION_RIVAL_S:
+				_iniciar_ciclo_fin_jugada("DESPEJE RIVAL — REINICIANDO TIRO LIBRE")
+				return
+		else:
+			_tiempo_posesion_defensiva = maxf(0.0, _tiempo_posesion_defensiva - delta * 0.35)
 
 	# Desvío no registrado por señales (poste, travesaño): el balón pierde velocidad tras el impacto
 	if not _buscando_rebote and portador == null and _tiempo_post_impacto > 0.45 and vel_lineal < 8.0:
 		_registrar_rebote()
 
 	_actualizar_control_en_vivo(delta, portador)
+
+	if _tiempo_post_impacto >= TIEMPO_MAX_LIVE_PLAY_S:
+		_iniciar_ciclo_fin_jugada("JUGADA FINALIZADA — REINICIANDO TIRO LIBRE")
+		return
 
 	# Seguridad: balón detenido sin dueño (> 4.5 s)
 	if vel_lineal < 0.15 and portador == null:
@@ -2532,8 +2578,17 @@ func _on_atajada_realizada(zona: String, nombre_arquero: String) -> void:
 
 func _on_balon_gol_detectado(es_arco_derecho: bool) -> void:
 	if not es_arco_derecho:
+		if estado_actual == EstadoEntrenamiento.FREE_KICK_SETUP or estado_actual == EstadoEntrenamiento.LIVE_PLAY:
+			_iniciar_ciclo_fin_jugada("¡CONTRAATAQUE RIVAL FINALIZADO! REINICIANDO")
 		return
 	_on_area_gol_derecha_body_entered(balon)
+
+
+func _on_area_gol_izquierda_body_entered(body: Node3D) -> void:
+	if body != balon:
+		return
+	if estado_actual == EstadoEntrenamiento.FREE_KICK_SETUP or estado_actual == EstadoEntrenamiento.LIVE_PLAY:
+		_iniciar_ciclo_fin_jugada("¡CONTRAATAQUE RIVAL! REINICIANDO TIRO LIBRE")
 
 
 func _on_area_gol_derecha_body_entered(body: Node3D) -> void:
@@ -2559,6 +2614,8 @@ func _mostrar_banner_resultado(texto: String) -> void:
 	if banner_resultado and label_resultado:
 		label_resultado.text = texto
 		banner_resultado.visible = true
+	if estado_actual == EstadoEntrenamiento.LIVE_PLAY:
+		_tiempo_banner_vivo = 2.2
 
 
 func _iniciar_ciclo_fin_jugada(motivo: String) -> void:
@@ -2572,6 +2629,8 @@ func _iniciar_ciclo_fin_jugada(motivo: String) -> void:
 	_disparo_realizado = false
 	if _indicador_cono_pase:
 		_indicador_cono_pase.visible = false
+	if label_guia_swipe:
+		label_guia_swipe.visible = false
 	if touch_controls:
 		touch_controls.visible = false
 		touch_controls.set_process_input(false)

@@ -175,6 +175,9 @@ func _physics_process(delta: float) -> void:
 			var res_gol: int = _evaluar_cruce_plano_meta(pos_inicio_step, vel_inicio_step, global_position, linear_velocity)
 			if res_gol != -1:
 				_gol_ya_notificado = true
+				var vel_imp_gol: Vector3 = vel_inicio_step if vel_inicio_step.length_squared() > linear_velocity.length_squared() else linear_velocity
+				var pos_imp_red: Vector3 = Vector3(20.78 if res_gol == 0 else -20.78, clampf(global_position.y, 0.24, 1.92), clampf(global_position.z, -1.42, 1.42))
+				_notificar_impacto_visual_red(pos_imp_red, vel_imp_gol)
 				_amortiguar_en_red()
 				gol_detectado.emit(res_gol == 0)
 				return
@@ -281,7 +284,9 @@ func _on_cuerpo_contactado(body: Node) -> void:
 		_tiempo_magnus = 99.0
 		_dir_lateral_curva = Vector3.ZERO
 	elif body != null and (body.is_in_group("red_porteria") or body.name.begins_with("RedColision") or body.name.findn("Red") != -1):
-		# Impacto con red interior: amortiguación drástica para que el balón caiga muerto en la portería
+		# Impacto con red interior: deformación visual dinámica y amortiguación para caer en la portería
+		var vel_imp_red: Vector3 = vel_previa if vel_previa.length() > linear_velocity.length() else linear_velocity
+		_notificar_impacto_visual_red(global_position, vel_imp_red)
 		_folha_seca_activa = false
 		_intensidad_folha_seca = 0.0
 		_amortiguar_en_red()
@@ -892,6 +897,24 @@ func puede_ser_capturado_por(j: Jugador3D) -> bool:
 ## Si `es_tiro_indirecto == true` y `toques_en_jugada == 1` (sin haber tocado a ningún otro jugador), el gol NO es válido.
 func es_gol_valido_reglamentario() -> bool:
 	return not (es_tiro_indirecto and toques_en_jugada <= 1)
+
+
+## Notifica a la instancia de Porteria3D más cercana para deformar su red al impactar el balón
+func _notificar_impacto_visual_red(pos_imp: Vector3, vel_imp: Vector3) -> void:
+	if get_tree() == null:
+		return
+	var porterias: Array[Node] = get_tree().get_nodes_in_group("porteria")
+	var mejor_p: Porteria3D = null
+	var min_d: float = 5.0
+	for n_p: Node in porterias:
+		var p: Porteria3D = n_p as Porteria3D
+		if p != null and is_instance_valid(p):
+			var d: float = p.global_position.distance_to(pos_imp)
+			if d < min_d:
+				min_d = d
+				mejor_p = p
+	if mejor_p != null and mejor_p.has_method("registrar_impacto_red"):
+		mejor_p.registrar_impacto_red(pos_imp, vel_imp)
 
 
 ## Amortigua drásticamente la velocidad del balón en la red interior para que caiga muerto
