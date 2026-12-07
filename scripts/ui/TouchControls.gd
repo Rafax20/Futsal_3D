@@ -2028,6 +2028,7 @@ func _actualizar_swipe_hueco(pos_actual: Vector2) -> void:
 func _finalizar_toque_hueco() -> void:
 	_hueco_touch_id = -1
 	_animar_boton_presionado(btn_hueco, false)
+	_resaltar_indicadores_swipe_hueco(Jugador3D.TipoHueco.FILTRADO_RASO)
 	if label_gesto_activo:
 		label_gesto_activo.visible = false
 	if _modo_defensivo_actual:
@@ -2049,9 +2050,20 @@ func _finalizar_toque_hueco() -> void:
 			hueco_solicitado.emit(pot)
 			return
 		var jugador: Jugador3D = obtener_jugador_activo()
+		var tenia_posesion_al_soltar: bool = (jugador != null and is_instance_valid(jugador) and (jugador.tiene_posesion or jugador._en_posicion_saque))
+		var dir_hueco_2d: Vector2 = _direccion_joystick_actual.normalized() if _direccion_joystick_actual.length_squared() > 0.04 else Vector2(1.0, 0.0)
 		if jugador and is_instance_valid(jugador):
 			jugador.accion_hueco_presionada(pot, tipo_hueco_final)
 		hueco_solicitado.emit(pot)
+		if tenia_posesion_al_soltar and jugador != null and is_instance_valid(jugador) and not jugador.tiene_posesion and jugador.posicion_tactica != "PORTERO":
+			var ahora_s_hueco: float = float(Time.get_ticks_msec()) * 0.001
+			if (ahora_s_hueco - _joy_flick_reciente_s) <= 0.28:
+				var es_quiebre_pre_h: bool = (_joy_flick_reciente_s - _joy_prev_flick_s) <= 0.35 and _joy_flick_reciente_dir.dot(_joy_prev_flick_dir) < 0.78
+				_activar_pase_y_corre(jugador, _joy_flick_reciente_dir if es_quiebre_pre_h else dir_hueco_2d, es_quiebre_pre_h)
+			else:
+				_pasador_ventana_pared = jugador
+				_dir_pase_ventana_pared = dir_hueco_2d
+				_tiempo_fin_ventana_pared_s = ahora_s_hueco + 0.32
 
 
 func _ejecutar_lob_volta_corner(pos_diana: Vector3) -> void:

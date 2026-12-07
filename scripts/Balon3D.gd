@@ -120,9 +120,11 @@ var proviene_de_saque_banda_equipo: int = -1
 var ultimo_pasador: Node3D = null
 var _t_bloqueo_pasador: float = 0.0
 
-# Indicador de pase al hueco en curso (para seguimiento de cámara/IA, sin frenado magnético artificial)
+# Indicador y perfil cinemático de pase al hueco (salida tensa + asentamiento progresivo en el espacio)
 var _en_pase_hueco: bool = false
+var _pos_origen_hueco: Vector3 = Vector3.ZERO
 var _punto_objetivo_hueco: Vector3 = Vector3.ZERO
+var _vel_asentamiento_hueco: float = 3.6
 var _tiempo_pase_hueco: float = 0.0
 
 # Estado de Curva Balística Decaída para Tiro Colocado y Tiro Libre Swipe (F_magnus * e^(-lambda * t))
@@ -330,6 +332,7 @@ func _on_cuerpo_contactado(body: Node) -> void:
 		receptor_destino = null
 	if body != null and (body.is_in_group("postes_arco") or body.name == "MarcoPostes"):
 		# Impacto con poste o travesaño: cancelar efecto Magnus para rebote balístico 100% natural
+		_en_pase_hueco = false
 		_efecto_magnus_activo = false
 		_folha_seca_activa = false
 		_intensidad_folha_seca = 0.0
@@ -340,10 +343,12 @@ func _on_cuerpo_contactado(body: Node) -> void:
 		# Impacto con red interior: deformación visual dinámica y amortiguación para caer en la portería
 		var vel_imp_red: Vector3 = vel_previa if vel_previa.length() > linear_velocity.length() else linear_velocity
 		_notificar_impacto_visual_red(global_position, vel_imp_red)
+		_en_pase_hueco = false
 		_folha_seca_activa = false
 		_intensidad_folha_seca = 0.0
 		_amortiguar_en_red()
 	elif estado == EstadoBalon.LIBRE and body is Jugador3D:
+		_en_pase_hueco = false
 		_folha_seca_activa = false
 		_intensidad_folha_seca = 0.0
 		registrar_contacto_jugador(body as Node3D)
@@ -368,9 +373,34 @@ func _controlar_rodadura_y_velocidad(delta: float = 0.016) -> void:
 
 		if rapidez_xz > 0.01:
 			var desacel_efectiva: float = desaceleracion_rodadura
+			var vel_piso_meta: float = 0.0
+			if _en_pase_hueco and rapidez_xz > _vel_asentamiento_hueco:
+				var eje_h: Vector2 = Vector2(
+					_punto_objetivo_hueco.x - _pos_origen_hueco.x,
+					_punto_objetivo_hueco.z - _pos_origen_hueco.z
+				)
+				var dist_total_h: float = eje_h.length()
+				if dist_total_h > 0.5:
+					var u_eje_h: Vector2 = eje_h / dist_total_h
+					var avance_h: float = Vector2(
+						global_position.x - _pos_origen_hueco.x,
+						global_position.z - _pos_origen_hueco.z
+					).dot(u_eje_h)
+					var inicio_asentamiento: float = dist_total_h * 0.46
+					if avance_h >= inicio_asentamiento:
+						var dist_frenado_rest: float = maxf(0.65, (dist_total_h + 0.55) - avance_h)
+						var peso_entrada: float = smoothstep(inicio_asentamiento, dist_total_h * 0.68, avance_h)
+						var desacel_necesaria: float = (
+							(rapidez_xz * rapidez_xz) - (_vel_asentamiento_hueco * _vel_asentamiento_hueco)
+						) / (2.0 * dist_frenado_rest)
+						desacel_efectiva = maxf(
+							desaceleracion_rodadura,
+							clampf(desacel_necesaria, 0.0, 28.0) * lerpf(0.55, 1.0, peso_entrada)
+						)
+						vel_piso_meta = _vel_asentamiento_hueco
 			var nueva_rapidez_xz: float = move_toward(
 				rapidez_xz,
-				0.0,
+				vel_piso_meta,
 				desacel_efectiva * delta
 			)
 			var dir_xz: Vector2 = vel_xz / rapidez_xz
@@ -402,6 +432,7 @@ func procesar_impacto_arquero(zona: String, arquero: Jugador3D) -> void:
 		return
 	
 	_t_cooldown_impacto_arquero = 0.35
+	_en_pase_hueco = false
 	_efecto_magnus_activo = false
 	_folha_seca_activa = false
 	_intensidad_folha_seca = 0.0
@@ -479,6 +510,7 @@ func procesar_impacto_barrera(zona: String, defensor: Jugador3D, punto_impacto: 
 	if _t_cooldown_impacto_barrera > 0.0 or esta_fuera_de_juego:
 		return
 	_t_cooldown_impacto_barrera = 0.35
+	_en_pase_hueco = false
 	_efecto_magnus_activo = false
 	receptor_destino = null
 	toques_en_jugada += 1
@@ -910,12 +942,22 @@ func calcular_impulso_rodado(distancia: float, vel_llegada: float = 4.5) -> floa
 	return velocidad_inicial * masa_balon
 
 
-## Libera el balón al hueco mediante un impulso físico limpio (apply_central_impulse) con fricción de rodadura
-## constante y orgánica, sin frenadas artificiales ni desaceleraciones magnéticas.
-func liberar_al_hueco(impulso: Vector3, punto_objetivo: Vector3, equipo_origen: int = -1, es_pase_pie_companero: bool = true, pasador: Node3D = null) -> void:
+## Libera el balón al hueco mediante un impulso físico limpio con salida tensa y asentamiento orgánico
+## en el segundo tramo para que el receptor controle en carrera.
+func liberar_al_hueco(
+	impulso: Vector3,
+	punto_objetivo: Vector3,
+	equipo_origen: int = -1,
+	es_pase_pie_companero: bool = true,
+	pasador: Node3D = null,
+	vel_asentamiento: float = 3.6
+) -> void:
+	var origen_hueco: Vector3 = global_position
 	liberar(impulso, equipo_origen, es_pase_pie_companero, pasador)
 	_en_pase_hueco = true
+	_pos_origen_hueco = origen_hueco
 	_punto_objetivo_hueco = punto_objetivo
+	_vel_asentamiento_hueco = clampf(vel_asentamiento, 2.4, 5.4)
 	_tiempo_pase_hueco = 0.0
 	# Fricción de rodadura para pase fluido en parqué de futsal
 	linear_damp = 0.08

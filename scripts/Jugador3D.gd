@@ -1404,21 +1404,49 @@ func _procesar_recepcion_pase(delta: float) -> void:
 ## Procesa la cinemática de carrera a máxima velocidad hacia la coordenada de desmarque al hueco
 func _procesar_carrera_al_espacio(delta: float) -> void:
 	_t_carrera_espacio += delta
+	var nodo_b: Balon3D = _obtener_balon_juego()
+	if nodo_b != null and is_instance_valid(nodo_b):
+		if nodo_b.esta_fuera_de_juego or (nodo_b.esta_siendo_conducido() and nodo_b.portador_actual != self and nodo_b.ultimo_toque_equipo != int(equipo)):
+			_corriendo_al_espacio = false
+			_direccion_deseada = Vector3.ZERO
+			sprint_activo = false
+			_sprint_tactil_mantenido = false
+			return
+		var dist_b: float = global_position.distance_to(nodo_b.global_position)
+		if not nodo_b.esta_siendo_conducido() and ((nodo_b.global_position.y <= 1.12 and dist_b < 1.30) or _puede_rematar_aereo_primer_toque(nodo_b)):
+			if puede_tomar_balon():
+				tomar_posesion(nodo_b)
+				if tiene_posesion or _t_bloqueo_recaptura > 0.0:
+					_corriendo_al_espacio = false
+					return
+
 	var diff: Vector3 = _objetivo_carrera_espacio - global_position
 	diff.y = 0.0
 	var dist: float = diff.length()
-	
-	# Captura anticipada del balón si ya está al alcance durante la carrera
-	var nodo_b: Balon3D = _obtener_balon_juego()
-	if nodo_b and is_instance_valid(nodo_b):
-		var dist_b: float = global_position.distance_to(nodo_b.global_position)
-		if dist_b < 1.25 and puede_tomar_balon():
-			tomar_posesion(nodo_b)
-			_corriendo_al_espacio = false
-			return
-	
+
+	if nodo_b != null and is_instance_valid(nodo_b) and nodo_b._en_pase_hueco and not nodo_b.esta_siendo_conducido() and nodo_b.ultimo_toque_equipo == int(equipo) and nodo_b.global_position.y < 0.65:
+		var vel_b_xz: Vector3 = Vector3(nodo_b.linear_velocity.x, 0.0, nodo_b.linear_velocity.z)
+		var rapidez_b: float = vel_b_xz.length()
+		if rapidez_b < 6.8 or dist < 1.65:
+			var dist_b_vivo: float = global_position.distance_to(nodo_b.global_position)
+			var t_alc: float = clampf(dist_b_vivo / maxf(5.5, obtener_velocidad_sprint_max() + rapidez_b * 0.35), 0.08, 0.42)
+			var pos_intercepcion: Vector3 = nodo_b.global_position + vel_b_xz * t_alc
+			pos_intercepcion.x = clampf(pos_intercepcion.x, -19.2, 19.2)
+			pos_intercepcion.z = clampf(pos_intercepcion.z, -9.5, 9.5)
+			pos_intercepcion.y = 0.0
+			_objetivo_carrera_espacio = _objetivo_carrera_espacio.lerp(pos_intercepcion, clampf(10.0 * delta, 0.0, 1.0))
+			diff = _objetivo_carrera_espacio - global_position
+			diff.y = 0.0
+			dist = diff.length()
+
 	if dist > 0.35 and _t_carrera_espacio < _duracion_carrera_espacio:
 		var dir_carrera: Vector3 = diff / dist
+		if es_controlado:
+			var dir_usr_esp: Vector3 = _obtener_input_direccion_usuario()
+			if dir_usr_esp.length_squared() > 0.04 and dir_usr_esp.dot(dir_carrera) > 0.35:
+				dir_carrera = (dir_carrera * 0.82 + dir_usr_esp.normalized() * 0.18).normalized()
+			if nodo_b != null and is_instance_valid(nodo_b) and global_position.distance_to(nodo_b.global_position) < 2.2 and dir_usr_esp.length_squared() > 0.16:
+				vector_control_orientado = dir_usr_esp.normalized()
 		_direccion_deseada = dir_carrera
 		sprint_activo = true
 		_sprint_tactil_mantenido = true
@@ -2110,6 +2138,23 @@ func _chequear_proximidad_balon() -> void:
 					_intentar_robo(portador, balon)
 
 
+func _usuario_mantiene_sprint_activo() -> bool:
+	if Input.is_key_pressed(KEY_SHIFT):
+		return true
+	var dispositivos: Array[int] = Input.get_connected_joypads()
+	if dispositivos.is_empty():
+		dispositivos = [0]
+	for joy_id: int in dispositivos:
+		if Input.is_joy_button_pressed(joy_id, JOY_BUTTON_RIGHT_SHOULDER) or Input.get_joy_axis(joy_id, JOY_AXIS_TRIGGER_RIGHT) > 0.25:
+			return true
+	if is_inside_tree() and get_tree() != null:
+		var tc: TouchControls = get_tree().get_first_node_in_group("touch_controls") as TouchControls
+		if tc != null and is_instance_valid(tc):
+			if tc._sprint_touch_id != -1 or tc._sprint_mouse_activo or tc._joy_sprint_down:
+				return true
+	return false
+
+
 ## Toma posesión magnética del balón con escudo protector inicial
 func tomar_posesion(balon: Balon3D) -> void:
 	if balon == null:
@@ -2129,7 +2174,12 @@ func tomar_posesion(balon: Balon3D) -> void:
 				balon.portero_ya_jugo_sin_rival[eq_gk_tp] = false
 				gestor_tp.registrar_falta_indirecta(eq_gk_tp, global_position, "¡2° TOQUE DEL PORTERO EN CAMPO PROPIO! TIRO LIBRE INDIRECTO")
 				return
+	var venia_en_carrera_espacio: bool = _corriendo_al_espacio or balon._en_pase_hueco
+	var vel_previa_xz: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
 	detener_carrera_espacio()
+	if es_controlado and _usuario_mantiene_sprint_activo():
+		_sprint_tactil_mantenido = true
+		sprint_activo = true
 	_limpiar_windup_accion()
 	_apretar_defensivo_activo = false
 	if tiene_buffer_primer_toque() and _buffer_accion_primer_toque == "AMAGO_DEJAR_CORRER" and posicion_tactica != "PORTERO":
@@ -2176,8 +2226,21 @@ func tomar_posesion(balon: Balon3D) -> void:
 			rotation.y = ang_salida
 			rotation.x = 0.0
 			rotation.z = 0.0
-			velocity = dir_salida * (obtener_velocidad_sprint_max() * 0.75)
+			var vel_salida_ctrl: float = obtener_velocidad_sprint_max() * 0.75
+			if venia_en_carrera_espacio and vel_previa_xz.length() > 2.2 and dir_salida.dot(vel_previa_xz.normalized()) > 0.30:
+				vel_salida_ctrl = maxf(vel_previa_xz.length() * 0.90, obtener_velocidad_sprint_max() * 0.86)
+			velocity = dir_salida * vel_salida_ctrl
 			_direccion_deseada = dir_salida
+	elif venia_en_carrera_espacio and posicion_tactica != "PORTERO" and vel_previa_xz.length() > 1.8:
+		var dir_carrera_rec: Vector3 = vel_previa_xz.normalized()
+		var dir_joy_rec: Vector3 = _obtener_input_direccion_usuario() if es_controlado else Vector3.ZERO
+		if dir_joy_rec.length_squared() > 0.04 and dir_joy_rec.dot(dir_carrera_rec) > 0.15:
+			dir_carrera_rec = (dir_carrera_rec * 0.45 + dir_joy_rec.normalized() * 0.55).normalized()
+		rotation.y = atan2(-dir_carrera_rec.x, -dir_carrera_rec.z)
+		rotation.x = 0.0
+		rotation.z = 0.0
+		velocity = dir_carrera_rec * maxf(vel_previa_xz.length() * 0.90, obtener_velocidad_sprint_max() * 0.84)
+		_direccion_deseada = dir_carrera_rec
 	vector_control_orientado = Vector3.ZERO
 	
 	# Si el jugador que toma posesión pertenece al equipo LOCAL, darle siempre el control activo al usuario
@@ -2473,7 +2536,8 @@ func esta_recibiendo_pase_propio() -> bool:
 		return false
 	if balon.linear_velocity.length() < 1.05:
 		return false
-	return (balon.receptor_destino == self) or _esperando_recepcion_pase or _corriendo_al_espacio
+	var es_receptor_hueco_ctrl: bool = es_controlado and balon._en_pase_hueco and balon.ultimo_pasador != self
+	return (balon.receptor_destino == self) or _esperando_recepcion_pase or _corriendo_al_espacio or es_receptor_hueco_ctrl
 
 
 func tiene_buffer_primer_toque() -> bool:
@@ -2599,17 +2663,17 @@ func calcular_previsualizacion_pase(potencia: float = 0.5, tipo_pase: int = Tipo
 ## Calcula sin efectos secundarios el punto óptimo de pase al hueco entre líneas para el HUD táctico
 func calcular_previsualizacion_hueco(potencia: float = 0.5, tipo_hueco: int = TipoHueco.FILTRADO_RASO) -> Dictionary:
 	var dir_busqueda: Vector3 = _obtener_direccion_apuntado_actual()
-	var companero: Jugador3D = _buscar_mejor_receptor(dir_busqueda, potencia)
 	var b_juego: Balon3D = _obtener_balon_juego()
 	var origen: Vector3 = Vector3(global_position.x, 0.14, global_position.z)
 	if tiene_posesion and b_juego != null and is_instance_valid(b_juego) and not tiene_balon_en_manos:
 		origen = Vector3(b_juego.global_position.x, 0.14, b_juego.global_position.z)
+	var companero: Jugador3D = _buscar_mejor_receptor_hueco(origen, dir_busqueda, potencia)
 	var etiqueta_hueco: String = "HUECO_IMPRESIONANTE" if tipo_hueco == TipoHueco.IMPRESIONANTE else "HUECO"
 	if companero != null and companero.posicion_tactica != "PORTERO":
 		var dist_inicial: float = origen.distance_to(companero.global_position)
-		var vel_media_pase: float = _calcular_velocidad_pase_hueco(potencia)
-		var t_trayectoria: float = clampf((dist_inicial / maxf(1.0, vel_media_pase)) + 0.25 + potencia * 0.35, 0.35, 1.20)
-		var p_destino: Vector3 = _calcular_mejor_punto_hueco_conos(origen, companero, t_trayectoria)
+		var vel_crucero: float = _calcular_velocidad_pase_hueco(potencia)
+		var t_est: float = clampf((dist_inicial / maxf(4.0, vel_crucero)) + 0.12 + clampf(potencia, 0.0, 1.0) * 0.18, 0.28, 1.05)
+		var p_destino: Vector3 = _calcular_mejor_punto_hueco_conos(origen, companero, t_est, dir_busqueda, potencia)
 		p_destino.y = 0.14
 		return {
 			"tipo": etiqueta_hueco,
@@ -2618,9 +2682,19 @@ func calcular_previsualizacion_hueco(potencia: float = 0.5, tipo_hueco: int = Ti
 			"receptor": companero,
 			"es_elevado": (tipo_hueco == TipoHueco.FILTRADO_ELEVADO)
 		}
-	var fallback_pase: Dictionary = calcular_previsualizacion_pase(potencia, TipoPase.ELEVADO if tipo_hueco == TipoHueco.FILTRADO_ELEVADO else TipoPase.RASO)
-	fallback_pase["tipo"] = etiqueta_hueco
-	return fallback_pase
+	var dir_manual: Vector3 = Vector3(dir_busqueda.x, 0.0, dir_busqueda.z)
+	dir_manual = dir_manual.normalized() if dir_manual.length_squared() > 0.001 else Vector3(1.0 if equipo == Equipo.LOCAL else -1.0, 0.0, 0.0)
+	var dest_manual: Vector3 = origen + dir_manual * lerpf(5.5, 13.5, clampf(potencia, 0.0, 1.0))
+	dest_manual.x = clampf(dest_manual.x, -17.8, 17.8)
+	dest_manual.z = clampf(dest_manual.z, -8.8, 8.8)
+	dest_manual.y = 0.14
+	return {
+		"tipo": etiqueta_hueco,
+		"origen": origen,
+		"destino": dest_manual,
+		"receptor": null,
+		"es_elevado": (tipo_hueco == TipoHueco.FILTRADO_ELEVADO)
+	}
 
 
 ## Calcula sin efectos secundarios el cono/dirección de disparo planeado para el HUD táctico
@@ -2712,11 +2786,11 @@ func accion_hueco_presionada(potencia: float = 0.5, tipo_hueco: int = TipoHueco.
 	var es_saque: bool = (balon != null and (balon.sacador_autorizado == self or _en_posicion_saque))
 	var dist_balon: float = global_position.distance_to(balon.global_position) if balon else 99.0
 	
-	if es_saque or tiene_posesion or (dist_balon < 2.5 and (balon and not balon.esta_siendo_conducido())):
-		if not tiene_posesion and balon and (puede_tomar_balon() or es_saque):
+	if es_saque or tiene_posesion or (dist_balon < 1.45 and balon != null and not balon.esta_siendo_conducido() and puede_tomar_balon()):
+		if not tiene_posesion and balon != null and (puede_tomar_balon() or es_saque):
 			tomar_posesion(balon)
 		ejecutar_pase_hueco(potencia, tipo_hueco)
-	elif esta_recibiendo_pase_propio():
+	elif esta_recibiendo_pase_propio() or (balon != null and not balon.esta_siendo_conducido() and balon.ultimo_toque_equipo == int(equipo) and dist_balon < 5.5):
 		_registrar_buffer_primer_toque("HUECO", potencia, tipo_hueco)
 	else:
 		ordenar_presion_equipo()
@@ -3178,13 +3252,23 @@ func _calcular_velocidad_pase_raso(potencia_norm: float) -> float:
 		return lerpf(v_max - 3.0, v_max, t)
 
 
-## Calcula la velocidad de pase al hueco según la potencia cargada y el sub-atributo pase_hueco
+## Calcula la velocidad inicial de salida del pase al hueco según potencia cargada y pase_hueco
 func _calcular_velocidad_pase_hueco(potencia_norm: float) -> float:
 	var p: float = clampf(potencia_norm, 0.0, 1.0)
 	var f_stat: float = factor_stat(pase_hueco)
-	var v_min: float = lerpf(15.0, 18.0, f_stat)
-	var v_max: float = lerpf(23.0, 28.5, f_stat)
+	var v_min: float = lerpf(12.8, 15.2, f_stat)
+	var v_max: float = lerpf(20.5, 25.0, f_stat)
 	return lerpf(v_min, v_max, p)
+
+
+## Estima el tiempo real de llegada del balón al hueco en dos fases (tramo rápido + asentamiento)
+func _estimar_tiempo_llegada_hueco(dist_hueco: float, vel_crucero: float, vel_asentamiento: float) -> float:
+	var d: float = maxf(0.5, dist_hueco)
+	var vc: float = maxf(4.0, vel_crucero)
+	var va: float = clampf(vel_asentamiento, 2.0, vc)
+	var t_tramo_rapido: float = (d * 0.46) / vc
+	var t_tramo_asentamiento: float = (d * 0.54) / maxf(2.5, (vc + va) * 0.5)
+	return clampf(t_tramo_rapido + t_tramo_asentamiento, 0.30, 1.85)
 
 
 ## Pase con soporte para:
@@ -3540,51 +3624,77 @@ func ejecutar_pase_hueco(potencia: float = 0.5, tipo_hueco: int = TipoHueco.FILT
 	var es_pase_pie_campo: bool = (not era_saque_mano and posicion_tactica != "PORTERO")
 	var era_controlado_local: bool = (equipo == Equipo.LOCAL and es_controlado and posicion_tactica != "PORTERO")
 	var dir_intencion_joystick: Vector3 = _direccion_deseada
+	var avance_ofensivo: Vector3 = Vector3(1.0, 0.0, 0.0) if equipo == Equipo.LOCAL else Vector3(-1.0, 0.0, 0.0)
 	
 	var dir_por_defecto: Vector3 = -global_transform.basis.z.normalized()
 	if posicion_tactica == "PORTERO":
-		dir_por_defecto = Vector3(1.0 if equipo == Equipo.LOCAL else -1.0, 0.0, 0.0)
+		dir_por_defecto = avance_ofensivo
 	
 	var dir_busqueda: Vector3 = _direccion_deseada if _direccion_deseada.length_squared() > 0.01 else dir_por_defecto
-	var companero: Jugador3D = _buscar_mejor_receptor(dir_busqueda, potencia)
+	if posicion_tactica != "PORTERO" and dir_busqueda.normalized().dot(avance_ofensivo) < -0.50:
+		var comp_atras: Jugador3D = _buscar_mejor_receptor(dir_busqueda, potencia)
+		if comp_atras != null and comp_atras.posicion_tactica == "PORTERO":
+			var tipo_atras: int = TipoPase.ELEVADO if tipo_hueco == TipoHueco.FILTRADO_ELEVADO else (TipoPase.IMPRESIONANTE if tipo_hueco == TipoHueco.IMPRESIONANTE else TipoPase.RASO)
+			ejecutar_pase(potencia, tipo_atras, true)
+			return
+
+	var pos_origen: Vector3 = global_position + Vector3(0.0, 0.25, 0.0) if era_saque_mano else _balon_referencia.global_position
+	if era_saque_mano:
+		_balon_referencia.global_position = pos_origen
+	var companero: Jugador3D = _buscar_mejor_receptor_hueco(pos_origen, dir_busqueda, potencia)
+	
+	var presion: float = calcular_presion_rival()
+	var stat_vis: float = gk_saque if era_saque_mano else vision
+	var f_vis: float = factor_stat(stat_vis)
+	var error_total_rad: float = (1.0 - f_vis) * 0.08 + (presion * 0.08)
+	if tiene_rasgo("Pase al Primer Toque") or tiene_rasgo("Pase magistral"):
+		error_total_rad *= 0.85
+	if tipo_hueco == TipoHueco.IMPRESIONANTE:
+		error_total_rad *= 0.55
+	var desvio_angulo: float = randf_range(-error_total_rad, error_total_rad)
 	
 	if companero != null and companero.posicion_tactica != "PORTERO":
-		# Un pase al hueco se resuelve mediante carrera a p_destino,
+		# Un pase al hueco se resuelve mediante carrera a p_destino_real,
 		# no mediante el bloqueo de recepción asistida hacia el balón.
 		_balon_referencia.receptor_destino = null
-		var pos_origen: Vector3 = global_position + Vector3(0.0, 0.25, 0.0) if era_saque_mano else _balon_referencia.global_position
-		if era_saque_mano:
-			_balon_referencia.global_position = pos_origen
 		
-		var pos_companero: Vector3 = companero.global_position
-		var dist_inicial: float = pos_origen.distance_to(pos_companero)
-		var vel_media_pase: float = _calcular_velocidad_pase_hueco(potencia)
-		var t_trayectoria: float = clampf((dist_inicial / maxf(1.0, vel_media_pase)) + 0.25 + potencia * 0.35, 0.35, 1.20)
+		var dist_inicial: float = pos_origen.distance_to(companero.global_position)
+		var vel_crucero_base: float = _calcular_velocidad_pase_hueco(potencia)
+		var t_est_ini: float = clampf((dist_inicial / maxf(4.0, vel_crucero_base)) + 0.12 + clampf(potencia, 0.0, 1.0) * 0.18, 0.28, 1.05)
 		
 		# Calcular el punto óptimo mediante Conos de Pase y múltiples PhysicsRayQueryParameters3D
-		var p_destino: Vector3 = _calcular_mejor_punto_hueco_conos(pos_origen, companero, t_trayectoria)
+		var p_destino: Vector3 = _calcular_mejor_punto_hueco_conos(pos_origen, companero, t_est_ini, dir_busqueda, potencia)
 		
-		var presion: float = calcular_presion_rival()
-		var stat_vis: float = gk_saque if era_saque_mano else vision
-		var f_vis: float = factor_stat(stat_vis)
-		var error_total_rad: float = (1.0 - f_vis) * 0.08 + (presion * 0.08)
-		if tiene_rasgo("Pase al Primer Toque") or tiene_rasgo("Pase magistral"):
-			error_total_rad *= 0.85
-		if tipo_hueco == TipoHueco.IMPRESIONANTE:
-			error_total_rad *= 0.55
-		var desvio_angulo: float = randf_range(-error_total_rad, error_total_rad)
-		
-		var avance_ofensivo: Vector3 = Vector3(1.0, 0.0, 0.0) if equipo == Equipo.LOCAL else Vector3(-1.0, 0.0, 0.0)
 		var vector_hacia_hueco: Vector3 = p_destino - pos_origen
 		vector_hacia_hueco.y = 0.0
 		var dist_hueco: float = vector_hacia_hueco.length()
 		var dir_hueco: Vector3 = vector_hacia_hueco.rotated(Vector3.UP, desvio_angulo).normalized() if dist_hueco > 0.1 else avance_ofensivo
+		var p_destino_real: Vector3 = Vector3(pos_origen.x, 0.0, pos_origen.z) + dir_hueco * maxf(dist_hueco, 1.5)
+		p_destino_real.x = clampf(p_destino_real.x, -18.0, 18.0)
+		p_destino_real.z = clampf(p_destino_real.z, -9.0, 9.0)
+		var vec_real_hueco: Vector3 = p_destino_real - Vector3(pos_origen.x, 0.0, pos_origen.z)
+		vec_real_hueco.y = 0.0
+		dist_hueco = maxf(1.0, vec_real_hueco.length())
+		dir_hueco = vec_real_hueco / dist_hueco
 		
-		# Impulso limpio y físicamente calculado: el balón llega al hueco rodando a velocidad fluida e interceptable (6.0 a 10.0 m/s)
-		var vel_llegada_hueco: float = lerpf(6.0, 10.0, factor_stat(pase_hueco)) * (0.8 + clampf(potencia, 0.0, 1.0) * 0.4)
+		if not era_saque_mano and dir_hueco.length_squared() > 0.01:
+			rotation.y = atan2(-dir_hueco.x, -dir_hueco.z)
+		
+		# Salida tensa en primer tramo y asentamiento por debajo del sprint del receptor en el segundo tramo
+		var factor_dist_vel: float = clampf(0.84 + (dist_hueco / 18.0) * 0.26, 0.84, 1.12)
+		var vel_crucero_hueco: float = clampf(vel_crucero_base * factor_dist_vel, 11.5, 27.5)
+		if era_saque_mano:
+			vel_crucero_hueco = clampf(vel_crucero_hueco * 0.84, 9.5, 19.5)
+		elif tipo_hueco == TipoHueco.IMPRESIONANTE:
+			vel_crucero_hueco = clampf(vel_crucero_hueco * 1.24, 16.5, 31.0)
+		
+		var vel_sprint_rec: float = companero.obtener_velocidad_sprint_max()
+		var vel_asentamiento: float = clampf(vel_sprint_rec * lerpf(0.50, 0.65, clampf(potencia, 0.0, 1.0)), 2.8, 4.5)
 		if tipo_hueco == TipoHueco.IMPRESIONANTE:
-			vel_llegada_hueco *= 1.32
-		var fuerza: float = _balon_referencia.calcular_impulso_rodado(dist_hueco, vel_llegada_hueco)
+			vel_asentamiento = clampf(vel_asentamiento * 1.12, 3.2, 5.0)
+		
+		var fuerza: float = _balon_referencia.calcular_impulso_rodado(dist_hueco * 0.46, vel_crucero_hueco)
+		var t_llegada_real: float = _estimar_tiempo_llegada_hueco(dist_hueco, vel_crucero_hueco, vel_asentamiento)
 		
 		_en_posicion_saque = false
 		if era_saque_mano:
@@ -3605,10 +3715,16 @@ func ejecutar_pase_hueco(potencia: float = 0.5, tipo_hueco: int = TipoHueco.FILT
 			var cam_h: Camera3D = get_viewport().get_camera_3d() if get_viewport() else null
 			var imp_h_elev: Vector3 = dir_hueco * (vel_horiz_h * _balon_referencia.mass) + Vector3(0.0, vy_h_elev * _balon_referencia.mass, 0.0)
 			_balon_referencia.liberar_cucharita(imp_h_elev, cam_h, int(equipo), es_pase_pie_campo, self)
+			_balon_referencia._en_pase_hueco = true
+			_balon_referencia._pos_origen_hueco = pos_origen
+			_balon_referencia._punto_objetivo_hueco = p_destino_real
+			_balon_referencia._vel_asentamiento_hueco = vel_asentamiento
+			_balon_referencia._tiempo_pase_hueco = 0.0
+			t_llegada_real = maxf(t_llegada_real, t_vuelo_h)
 			if equipo == Equipo.LOCAL:
 				_emitir_anuncio_hud("¡PASE AL HUECO ELEVADO!")
 		else:
-			_balon_referencia.liberar_al_hueco(dir_hueco * fuerza + Vector3(0.0, 0.10, 0.0), p_destino, int(equipo), es_pase_pie_campo, self)
+			_balon_referencia.liberar_al_hueco(dir_hueco * fuerza + Vector3(0.0, 0.08, 0.0), p_destino_real, int(equipo), es_pase_pie_campo, self, vel_asentamiento)
 			if tipo_hueco == TipoHueco.IMPRESIONANTE and equipo == Equipo.LOCAL:
 				_emitir_anuncio_hud("¡PASE AL HUECO IMPRESIONANTE!")
 		if era_saque_mano:
@@ -3616,7 +3732,7 @@ func ejecutar_pase_hueco(potencia: float = 0.5, tipo_hueco: int = TipoHueco.FILT
 		_notificar_linea_accion_hud(
 			"HUECO_IMPRESIONANTE" if tipo_hueco == TipoHueco.IMPRESIONANTE else "HUECO",
 			Vector3(pos_origen.x, 0.14, pos_origen.z),
-			Vector3(p_destino.x, 0.14, p_destino.z),
+			Vector3(p_destino_real.x, 0.14, p_destino_real.z),
 			companero,
 			tipo_hueco == TipoHueco.FILTRADO_ELEVADO
 		)
@@ -3630,50 +3746,158 @@ func ejecutar_pase_hueco(potencia: float = 0.5, tipo_hueco: int = TipoHueco.FILT
 		if era_controlado_local and tipo_hueco == TipoHueco.IMPRESIONANTE:
 			iniciar_pasa_y_corre(dir_intencion_joystick, false)
 
-		companero.correr_al_espacio(p_destino, t_trayectoria + 0.70)
+		companero.correr_al_espacio(p_destino_real, maxf(t_llegada_real + 1.15, 2.10))
 
 		if equipo == Equipo.LOCAL and es_controlado:
 			_transferir_control_a(companero)
 	else:
-		var fallback_tipo_pase: int = TipoPase.ELEVADO if tipo_hueco == TipoHueco.FILTRADO_ELEVADO else (TipoPase.IMPRESIONANTE if tipo_hueco == TipoHueco.IMPRESIONANTE else TipoPase.RASO)
-		ejecutar_pase(potencia, fallback_tipo_pase, true)
+		_balon_referencia.receptor_destino = null
+		var dir_base_manual: Vector3 = Vector3(dir_busqueda.x, 0.0, dir_busqueda.z)
+		dir_base_manual = dir_base_manual.normalized() if dir_base_manual.length_squared() > 0.001 else avance_ofensivo
+		var dir_manual: Vector3 = dir_base_manual.rotated(Vector3.UP, desvio_angulo).normalized()
+		var p_espacio_manual: Vector3 = Vector3(pos_origen.x, 0.0, pos_origen.z) + dir_manual * lerpf(5.5, 13.5, clampf(potencia, 0.0, 1.0))
+		p_espacio_manual.x = clampf(p_espacio_manual.x, -17.8, 17.8)
+		p_espacio_manual.z = clampf(p_espacio_manual.z, -8.8, 8.8)
+		var vec_manual: Vector3 = p_espacio_manual - Vector3(pos_origen.x, 0.0, pos_origen.z)
+		vec_manual.y = 0.0
+		var dist_manual: float = maxf(1.5, vec_manual.length())
+		dir_manual = (vec_manual / dist_manual) if vec_manual.length_squared() > 0.01 else dir_base_manual
+		if not era_saque_mano and dir_manual.length_squared() > 0.01:
+			rotation.y = atan2(-dir_manual.x, -dir_manual.z)
+		var vel_crucero_m: float = clampf(_calcular_velocidad_pase_hueco(potencia) * clampf(0.84 + (dist_manual / 18.0) * 0.26, 0.84, 1.12), 11.5, 27.5)
+		if era_saque_mano:
+			vel_crucero_m = clampf(vel_crucero_m * 0.84, 9.5, 19.5)
+		elif tipo_hueco == TipoHueco.IMPRESIONANTE:
+			vel_crucero_m = clampf(vel_crucero_m * 1.24, 16.5, 31.0)
+		var vel_asent_m: float = 4.0 if tipo_hueco == TipoHueco.IMPRESIONANTE else 3.4
+		var fuerza_m: float = _balon_referencia.calcular_impulso_rodado(dist_manual * 0.46, vel_crucero_m)
+		var t_llegada_m: float = _estimar_tiempo_llegada_hueco(dist_manual, vel_crucero_m, vel_asent_m)
+		_en_posicion_saque = false
+		if era_saque_mano:
+			_t_anim_saque_mano = 0.38
+			_estado = EstadoJugador.SAQUE_MANO
+		else:
+			_t_anim_patada = 0.26
+		soltar_posesion()
+		_t_bloqueo_recaptura = 1.0
+		if control_balon_area:
+			control_balon_area.set_deferred("monitoring", false)
+		_balon_referencia.registrar_pasador(self, 1.0)
+		if tipo_hueco == TipoHueco.FILTRADO_ELEVADO and not era_saque_mano:
+			var vy_m_elev: float = lerpf(5.45, 6.75, clampf(potencia, 0.0, 1.0))
+			var t_vuelo_m: float = (2.0 * vy_m_elev) / 9.8
+			var vel_horiz_m: float = clampf(dist_manual / maxf(0.4, t_vuelo_m), 7.5, 16.5)
+			var cam_m: Camera3D = get_viewport().get_camera_3d() if get_viewport() else null
+			var imp_m_elev: Vector3 = dir_manual * (vel_horiz_m * _balon_referencia.mass) + Vector3(0.0, vy_m_elev * _balon_referencia.mass, 0.0)
+			_balon_referencia.liberar_cucharita(imp_m_elev, cam_m, int(equipo), es_pase_pie_campo, self)
+			_balon_referencia._en_pase_hueco = true
+			_balon_referencia._pos_origen_hueco = pos_origen
+			_balon_referencia._punto_objetivo_hueco = p_espacio_manual
+			_balon_referencia._vel_asentamiento_hueco = vel_asent_m
+			_balon_referencia._tiempo_pase_hueco = 0.0
+			t_llegada_m = maxf(t_llegada_m, t_vuelo_m)
+			if equipo == Equipo.LOCAL:
+				_emitir_anuncio_hud("¡PASE AL HUECO ELEVADO!")
+		else:
+			_balon_referencia.liberar_al_hueco(dir_manual * fuerza_m + Vector3(0.0, 0.08, 0.0), p_espacio_manual, int(equipo), es_pase_pie_campo, self, vel_asent_m)
+			if tipo_hueco == TipoHueco.IMPRESIONANTE and equipo == Equipo.LOCAL:
+				_emitir_anuncio_hud("¡PASE AL HUECO IMPRESIONANTE!")
+		if era_saque_mano:
+			_balon_referencia.registrar_liberacion_manos_portero(int(equipo))
+		_notificar_linea_accion_hud(
+			"HUECO_IMPRESIONANTE" if tipo_hueco == TipoHueco.IMPRESIONANTE else "HUECO",
+			Vector3(pos_origen.x, 0.14, pos_origen.z),
+			Vector3(p_espacio_manual.x, 0.14, p_espacio_manual.z),
+			null,
+			tipo_hueco == TipoHueco.FILTRADO_ELEVADO
+		)
+		var gestor_sc_m: Node = get_tree().get_first_node_in_group("gestor_partido")
+		if gestor_sc_m and gestor_sc_m.has_method("notificar_toque_saque_centro"):
+			gestor_sc_m.notificar_toque_saque_centro()
+		if era_controlado_local and tipo_hueco == TipoHueco.IMPRESIONANTE:
+			iniciar_pasa_y_corre(dir_intencion_joystick, false)
+		if equipo == Equipo.LOCAL:
+			var comp_m: Jugador3D = obtener_local_mas_cercano(p_espacio_manual, self)
+			if comp_m != null and comp_m.global_position.distance_to(p_espacio_manual) < global_position.distance_to(p_espacio_manual) * 0.95:
+				comp_m.correr_al_espacio(p_espacio_manual, maxf(t_llegada_m + 1.15, 2.10))
+				if es_controlado:
+					_transferir_control_a(comp_m)
+			elif posicion_tactica == "PORTERO" and es_controlado:
+				cambiar_a_mas_cercano_al_balon(false)
 
 
 ## Evalúa un abanico de Conos de Pase en el tercio ofensivo lanzando múltiples rayos PhysicsRayQueryParameters3D:
-## 1) Calcula P_llegada = P_companero + (v_companero * t_trayectoria).
-## 2) Genera puntos candidatos hacia la portería rival (para remate de primera o 1vs1 ante el portero).
-## 3) Descarta trayectorias bloqueadas por RayCast3D o dentro del radio de intercepción de defensores rivales.
-func _calcular_mejor_punto_hueco_conos(origen: Vector3, companero: Jugador3D, t_trayectoria: float) -> Vector3:
+## 1) Proyecta delante del receptor combinando su carrera, la intención del joystick y la potencia.
+## 2) Genera puntos candidatos calibrados a pista 40x20 m evitando entregar el balón al arquero rival.
+## 3) Descarta trayectorias bloqueadas y compara tiempos de llegada frente a defensores y arquero.
+func _calcular_mejor_punto_hueco_conos(origen: Vector3, companero: Jugador3D, t_trayectoria: float, dir_intencion: Vector3 = Vector3.ZERO, potencia_norm: float = 0.5) -> Vector3:
 	var dir_ataque_x: float = 1.0 if equipo == Equipo.LOCAL else -1.0
 	var avance_ofensivo: Vector3 = Vector3(dir_ataque_x, 0.0, 0.0)
 	var pos_arco_rival: Vector3 = Vector3(18.5 * dir_ataque_x, 0.0, 0.0)
+	var p_clamp: float = clampf(potencia_norm, 0.0, 1.0)
 	
-	# 1. Proyección cinemática del receptor: P_llegada = P_companero + (v_companero * t_trayectoria)
-	var vel_sprint_comp: float = (3.85 + (companero.vel_movimiento / 99.0) * 1.75) * 1.22
+	# 1. Proyección cinemática del receptor combinada con intención del joystick y potencia
+	var vel_sprint_comp: float = companero.obtener_velocidad_sprint_max()
 	var v_comp_plana: Vector3 = Vector3(companero.velocity.x, 0.0, companero.velocity.z)
 	var dir_carrera: Vector3 = avance_ofensivo
-	if v_comp_plana.length() > 1.0:
-		dir_carrera = (v_comp_plana.normalized() * 0.60 + avance_ofensivo * 0.40).normalized()
-	var v_companero: Vector3 = dir_carrera * maxf(v_comp_plana.length(), vel_sprint_comp * 0.90)
-	
-	var p_llegada: Vector3 = companero.global_position + (v_companero * t_trayectoria)
-	p_llegada.x = clampf(p_llegada.x, -17.8, 17.8)
-	p_llegada.z = clampf(p_llegada.z, -8.4, 8.4)
+	if companero._t_desmarque_ofensivo > 0.0:
+		var dm_vec: Vector3 = companero._objetivo_desmarque_ofensivo - companero.global_position
+		dm_vec.y = 0.0
+		if dm_vec.length_squared() > 0.09:
+			dir_carrera = dm_vec.normalized()
+	elif v_comp_plana.length() > 1.0:
+		dir_carrera = (v_comp_plana.normalized() * 0.65 + avance_ofensivo * 0.35).normalized()
+
+	var origen_xz: Vector3 = Vector3(origen.x, 0.0, origen.z)
+	var comp_xz: Vector3 = Vector3(companero.global_position.x, 0.0, companero.global_position.z)
+	var adelanto_base: float = lerpf(2.8, 6.8, p_clamp)
+	var adelanto_cinematico: float = maxf(v_comp_plana.length(), vel_sprint_comp * 0.85) * t_trayectoria
+	var avance_proy: float = lerpf(adelanto_base, clampf(adelanto_cinematico, 2.2, 7.2), 0.45)
+
+	var dir_joy_limpia: Vector3 = Vector3(dir_intencion.x, 0.0, dir_intencion.z)
+	var p_joy_directo: Vector3 = comp_xz + dir_carrera * avance_proy
+	if dir_joy_limpia.length_squared() > 0.04:
+		var u_joy: Vector3 = dir_joy_limpia.normalized()
+		var proy_comp_rayo: float = (comp_xz - origen_xz).dot(u_joy)
+		var dist_en_rayo: float = clampf(
+			maxf(proy_comp_rayo + lerpf(1.8, 4.0, p_clamp), lerpf(4.8, 13.0, p_clamp)),
+			2.5,
+			17.5
+		)
+		var p_rayo_bruto: Vector3 = origen_xz + u_joy * dist_en_rayo
+		p_rayo_bruto.x = clampf(p_rayo_bruto.x, -16.8, 16.8)
+		p_rayo_bruto.z = clampf(p_rayo_bruto.z, -8.5, 8.5)
+		var vec_comp_a_rayo: Vector3 = p_rayo_bruto - comp_xz
+		vec_comp_a_rayo.y = 0.0
+		if vec_comp_a_rayo.length_squared() > 0.16:
+			var dir_hacia_rayo: Vector3 = vec_comp_a_rayo.normalized()
+			if u_joy.dot(avance_ofensivo) > -0.25:
+				dir_carrera = (dir_carrera * 0.55 + dir_hacia_rayo * 0.45).normalized()
+			else:
+				dir_carrera = dir_hacia_rayo
+			p_joy_directo = comp_xz + dir_hacia_rayo * minf(vec_comp_a_rayo.length(), avance_proy * 1.15)
+
+	var p_llegada: Vector3 = comp_xz + dir_carrera * avance_proy
+	p_llegada.x = clampf(p_llegada.x, -16.8, 16.8)
+	p_llegada.z = clampf(p_llegada.z, -8.5, 8.5)
 	p_llegada.y = 0.0
-	
-	# 2. Construir abanico de candidatos en el tercio ofensivo (hacia el 1v1 con el arquero o zona de remate de primera)
-	var hacia_arco_desde_llegada: Vector3 = (pos_arco_rival - p_llegada)
+
+	# 2. Abanico equilibrado de candidatos en cancha 40x20 m
+	var hacia_arco_desde_llegada: Vector3 = pos_arco_rival - p_llegada
 	hacia_arco_desde_llegada.y = 0.0
 	var dir_1v1: Vector3 = hacia_arco_desde_llegada.normalized() if hacia_arco_desde_llegada.length() > 0.1 else avance_ofensivo
+	var perp_carrera: Vector3 = Vector3(-dir_carrera.z, 0.0, dir_carrera.x).normalized()
+	var p_opcion_corta: Vector3 = comp_xz + dir_carrera * (avance_proy * 0.72)
 	
 	var candidatos: Array[Vector3] = [
 		p_llegada,
-		p_llegada + dir_1v1 * 2.2,
-		p_llegada + avance_ofensivo * 1.8 + Vector3(0.0, 0.0, -1.6),
-		p_llegada + avance_ofensivo * 1.8 + Vector3(0.0, 0.0, 1.6),
-		p_llegada + dir_1v1.rotated(Vector3.UP, 0.32) * 2.6,
-		p_llegada + dir_1v1.rotated(Vector3.UP, -0.32) * 2.6,
-		p_llegada + Vector3(dir_ataque_x * 1.2, 0.0, -signf(p_llegada.z) * 2.4)
+		p_opcion_corta,
+		p_llegada + dir_1v1 * lerpf(0.9, 1.8, p_clamp),
+		companero.global_position + dir_1v1.rotated(Vector3.UP, 0.34) * avance_proy,
+		companero.global_position + dir_1v1.rotated(Vector3.UP, -0.34) * avance_proy,
+		p_llegada + perp_carrera * 1.65,
+		p_llegada - perp_carrera * 1.65,
+		p_joy_directo
 	]
 	
 	var space_state: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
@@ -3686,9 +3910,9 @@ func _calcular_mejor_punto_hueco_conos(origen: Vector3, companero: Jugador3D, t_
 	
 	for cand_raw: Vector3 in candidatos:
 		var cand: Vector3 = Vector3(
-			clampf(cand_raw.x, -17.8, 17.8),
+			clampf(cand_raw.x, -16.8, 16.8),
 			0.0,
-			clampf(cand_raw.z, -8.4, 8.4)
+			clampf(cand_raw.z, -8.5, 8.5)
 		)
 		var vec_trayectoria: Vector3 = cand - origen
 		vec_trayectoria.y = 0.0
@@ -3718,11 +3942,20 @@ func _calcular_mejor_punto_hueco_conos(origen: Vector3, companero: Jugador3D, t_
 						trayectoria_bloqueada = true
 						break
 		
-		# B. Verificar intersección con áreas de intercepción de los defensores rivales a lo largo del segmento
+		# B. Verificar intersección con carril de defensores rivales y comparar tiempos de llegada (incluyendo PORTERO)
+		var dist_carrera_comp: float = companero.global_position.distance_to(cand)
+		var t_comp: float = dist_carrera_comp / maxf(4.5, vel_sprint_comp)
 		var min_holgura_defensor: float = 99.0
+		var penalizacion_rival: float = 0.0
 		for n: Node in rivales:
 			var def_rival: Jugador3D = n as Jugador3D
-			if def_rival == null or def_rival.posicion_tactica == "PORTERO":
+			if def_rival == null or def_rival.esta_expulsado:
+				continue
+			if def_rival.posicion_tactica == "PORTERO":
+				if absf(cand.x) > 13.6 and absf(cand.z) < 4.4:
+					var t_gk: float = def_rival.global_position.distance_to(cand) / 6.2
+					if t_gk < t_comp + 0.12:
+						penalizacion_rival += 32.0
 				continue
 			var vec_def: Vector3 = def_rival.global_position - origen
 			vec_def.y = 0.0
@@ -3730,20 +3963,23 @@ func _calcular_mejor_punto_hueco_conos(origen: Vector3, companero: Jugador3D, t_
 			if proyeccion_long > 0.2 and proyeccion_long < dist_tray + 1.2:
 				var punto_mas_cercano: Vector3 = origen + u_tray * clampf(proyeccion_long, 0.0, dist_tray)
 				var dist_a_linea: float = Vector2(def_rival.global_position.x - punto_mas_cercano.x, def_rival.global_position.z - punto_mas_cercano.z).length()
-				if dist_a_linea < 1.55:
+				if dist_a_linea < 1.35:
 					trayectoria_bloqueada = true
 				if dist_a_linea < min_holgura_defensor:
 					min_holgura_defensor = dist_a_linea
+			var t_rival: float = def_rival.global_position.distance_to(cand) / maxf(4.5, def_rival.obtener_velocidad_sprint_max())
+			if t_rival < t_comp - 0.08:
+				penalizacion_rival += clampf((t_comp - t_rival) * 18.0, 2.0, 14.0)
 		
-		# C. Puntuar el punto candidato: premiar trayectorias limpias que dejen al receptor en 1vs1 o remate franco
+		# C. Puntuar el punto candidato equilibrando limpieza del carril, fidelidad y llegada antes que rivales
 		var dist_al_arco_rival: float = cand.distance_to(pos_arco_rival)
-		var dist_carrera_comp: float = companero.global_position.distance_to(cand)
 		var penalizacion_bloqueo: float = -45.0 if trayectoria_bloqueada else 0.0
-		var bonus_zona_1v1: float = clampf((18.0 - dist_al_arco_rival) * 1.15, 0.0, 16.0)
-		var bonus_angulo_remate: float = clampf(4.5 - abs(cand.z) * 0.45, 0.0, 4.5)
-		var penalizacion_lejos_comp: float = -maxf(0.0, dist_carrera_comp - 8.5) * 1.6
+		var bonus_zona_1v1: float = clampf((16.0 - dist_al_arco_rival) * 0.45, 0.0, 6.5)
+		var bonus_angulo_remate: float = clampf(3.5 - absf(cand.z) * 0.35, 0.0, 3.5)
+		var fidelidad_llegada: float = -cand.distance_to(p_llegada) * 1.15
+		var penalizacion_lejos_comp: float = -maxf(0.0, dist_carrera_comp - 7.5) * 2.0
 		
-		var puntaje: float = penalizacion_bloqueo + minf(min_holgura_defensor, 5.0) * 2.4 + bonus_zona_1v1 + bonus_angulo_remate + penalizacion_lejos_comp
+		var puntaje: float = penalizacion_bloqueo - penalizacion_rival + minf(min_holgura_defensor, 5.0) * 2.4 + bonus_zona_1v1 + bonus_angulo_remate + fidelidad_llegada + penalizacion_lejos_comp
 		if puntaje > mejor_puntaje:
 			mejor_puntaje = puntaje
 			mejor_candidato = cand
@@ -4137,6 +4373,85 @@ func _buscar_mejor_receptor(direccion: Vector3, potencia_norm: float = 0.5) -> J
 			mejor_puntuacion = puntaje
 			mejor = jug
 	
+	if mejor != null:
+		return mejor
+	if es_controlado:
+		return null
+	return fallback_campo
+
+
+## Selecciona el mejor compañero para un pase al hueco proyectando hacia el espacio apuntado
+func _buscar_mejor_receptor_hueco(origen: Vector3, direccion: Vector3, potencia_norm: float = 0.5) -> Jugador3D:
+	var grupo_amigos: String = "equipo_local" if equipo == Equipo.LOCAL else "equipo_visitante"
+	var companeros: Array[Node] = get_tree().get_nodes_in_group(grupo_amigos)
+	var avance_ofensivo: Vector3 = Vector3(1.0 if equipo == Equipo.LOCAL else -1.0, 0.0, 0.0)
+	var dir_norm_input: Vector3 = Vector3(direccion.x, 0.0, direccion.z)
+	dir_norm_input = dir_norm_input.normalized() if dir_norm_input.length_squared() > 0.001 else avance_ofensivo
+	var p_clamp: float = clampf(potencia_norm, 0.0, 1.0)
+	var punto_apuntado: Vector3 = Vector3(origen.x, 0.0, origen.z) + dir_norm_input * lerpf(5.5, 15.0, p_clamp)
+	punto_apuntado.x = clampf(punto_apuntado.x, -17.2, 17.2)
+	punto_apuntado.z = clampf(punto_apuntado.z, -8.8, 8.8)
+
+	var mejor: Jugador3D = null
+	var mejor_puntuacion: float = -9999.0
+	var fallback_campo: Jugador3D = null
+	var mejor_puntaje_fallback: float = -9999.0
+
+	for nodo: Node in companeros:
+		if nodo == self or not (nodo is Jugador3D):
+			continue
+		var jug: Jugador3D = nodo as Jugador3D
+		if jug.esta_expulsado or jug.posicion_tactica == "PORTERO":
+			continue
+
+		var vector_hacia: Vector3 = jug.global_position - origen
+		vector_hacia.y = 0.0
+		var dist: float = vector_hacia.length()
+		if dist < 0.8 or dist > 34.0:
+			continue
+
+		var dir_actual: Vector3 = vector_hacia / dist
+		var sim_actual: float = dir_norm_input.dot(dir_actual)
+
+		var vel_jug_xz: Vector3 = Vector3(jug.velocity.x, 0.0, jug.velocity.z)
+		var dir_run_jug: Vector3 = vel_jug_xz.normalized() if vel_jug_xz.length() > 1.0 else avance_ofensivo
+		if jug._t_desmarque_ofensivo > 0.0:
+			var vec_dm: Vector3 = jug._objetivo_desmarque_ofensivo - jug.global_position
+			vec_dm.y = 0.0
+			if vec_dm.length_squared() > 0.25:
+				dir_run_jug = vec_dm.normalized()
+		var pos_proy: Vector3 = jug.global_position + dir_run_jug * lerpf(3.0, 6.4, p_clamp)
+		pos_proy.x = clampf(pos_proy.x, -17.2, 17.2)
+		pos_proy.z = clampf(pos_proy.z, -8.8, 8.8)
+		pos_proy.y = 0.0
+		var vec_proy: Vector3 = pos_proy - Vector3(origen.x, 0.0, origen.z)
+		vec_proy.y = 0.0
+		var sim_proy: float = dir_norm_input.dot(vec_proy.normalized()) if vec_proy.length_squared() > 0.01 else sim_actual
+		var sim_mejor: float = maxf(sim_actual, sim_proy * 0.96)
+
+		var dist_comp_a_espacio: float = minf(
+			Vector3(jug.global_position.x, 0.0, jug.global_position.z).distance_to(punto_apuntado),
+			pos_proy.distance_to(punto_apuntado)
+		)
+		var avance_norm: float = clampf(((jug.global_position.x - origen.x) * avance_ofensivo.x) / 14.0, 0.0, 1.0)
+		var vec_jug_a_espacio: Vector3 = punto_apuntado - Vector3(jug.global_position.x, 0.0, jug.global_position.z)
+		var bonus_espacio_delante: float = maxf(0.0, vec_jug_a_espacio.normalized().dot(avance_ofensivo)) * 0.25 if vec_jug_a_espacio.length_squared() > 0.04 else 0.0
+		var bonus_profundidad: float = avance_norm * 0.30 + bonus_espacio_delante
+		var presion_comp: float = jug.calcular_presion_rival()
+		var bonus_desmarque: float = (1.0 - presion_comp) * 0.45
+		var es_corredor_activo: bool = (jug._t_desmarque_ofensivo > 0.0)
+		var bonus_pasa_y_corre: float = 0.55 if es_corredor_activo else 0.0
+		var puntaje: float = sim_mejor * 3.4 - dist_comp_a_espacio * 0.14 + bonus_profundidad + bonus_desmarque + bonus_pasa_y_corre + (vision_pase * 0.004)
+
+		if puntaje > mejor_puntaje_fallback:
+			mejor_puntaje_fallback = puntaje
+			fallback_campo = jug
+
+		var umbral_cono: float = 0.22 if es_corredor_activo else 0.34
+		if sim_mejor >= umbral_cono and (not es_controlado or dist_comp_a_espacio <= 16.5) and puntaje > mejor_puntuacion:
+			mejor_puntuacion = puntaje
+			mejor = jug
+
 	if mejor != null:
 		return mejor
 	if es_controlado:
