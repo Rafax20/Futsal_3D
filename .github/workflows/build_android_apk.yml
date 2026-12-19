@@ -8,12 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       godot_version:
-        description: "Versión de Godot 4 a utilizar (ej: 4.7.2-stable)"
+        description: "Versión de Godot 4 a utilizar (ej: 4.8-stable)"
         required: false
-        default: "4.7.2-stable"
+        default: "4.8-stable"
 
 env:
-  GODOT_VERSION_DEFAULT: "4.7.2-stable"
+  GODOT_VERSION_DEFAULT: "4.8-stable"
   EXPORT_PRESET_NAME: "Android"
   APK_OUTPUT_PATH: "build/Futsal3D.apk"
 
@@ -37,14 +37,31 @@ jobs:
 
       - name: 3. Aceptar licencias e instalar componentes de Android SDK
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "cmdline-tools;latest"
+          set -euo pipefail
+          ANDROID_SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER_BIN=""
+          if [ -x "$ANDROID_SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER_BIN="$ANDROID_SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER_BIN="$(find "$ANDROID_SDK_DIR/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -z "$SDKMANAGER_BIN" ]; then
+            echo "Error: sdkmanager no encontrado bajo $ANDROID_SDK_DIR/cmdline-tools"
+            exit 1
+          fi
+          SDKMANAGER_DIR="$(dirname "$SDKMANAGER_BIN")"
+          echo "$SDKMANAGER_DIR" >> "$GITHUB_PATH"
+          export PATH="$SDKMANAGER_DIR:$PATH"
+          echo "Usando sdkmanager: $SDKMANAGER_BIN (SDK: $ANDROID_SDK_DIR)"
+          yes | "$SDKMANAGER_BIN" --sdk_root="$ANDROID_SDK_DIR" --licenses > /dev/null || true
+          "$SDKMANAGER_BIN" --sdk_root="$ANDROID_SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          test -x "$ANDROID_SDK_DIR/build-tools/34.0.0/apksigner"
 
       - name: 4. Generar Android Debug Keystore por defecto (sin secretos)
         run: |
           mkdir -p "$HOME/.android"
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -keyalg RSA -genkeypair \
+            keytool -keyalg RSA -keysize 2048 -genkeypair \
               -alias androiddebugkey \
               -keypass android \
               -keystore "$HOME/.android/debug.keystore" \
@@ -68,14 +85,14 @@ jobs:
 
           if [ "$HTTP_STATUS" != "200" ]; then
             echo "Tag exacto ${TARGET_TAG} no encontrado directamente (HTTP ${HTTP_STATUS}). Buscando release compatible en godot-builds..."
-            FALLBACK_TAG=$(curl -sL https://api.github.com/repos/godotengine/godot-builds/releases | jq -r '[.[] | select(.tag_name | startswith("4."))][0].tag_name')
+            FALLBACK_TAG=$(curl -sL https://api.github.com/repos/godotengine/godot-builds/releases | jq -r '[.[] | select(.prerelease == false and (.tag_name | startswith("4.")))][0].tag_name')
             if [ -n "$FALLBACK_TAG" ] && [ "$FALLBACK_TAG" != "null" ]; then
               TARGET_TAG="$FALLBACK_TAG"
               BASE_URL="https://github.com/godotengine/godot-builds/releases/download/${TARGET_TAG}"
             fi
           fi
 
-          # Determinar nombre de carpeta de plantillas (ej: "4.7.2-stable" -> "4.7.2.stable")
+          # Determinar nombre de carpeta de plantillas (ej: "4.8-stable" -> "4.8.stable")
           TEMPLATE_DIR_NAME=$(echo "$TARGET_TAG" | sed 's/-/./g')
           MAJOR_MINOR=$(echo "$TARGET_TAG" | cut -d'-' -f1 | awk -F. '{print $1"."$2}')
 
@@ -87,13 +104,17 @@ jobs:
           curl -fL --retry 3 -o templates.tpz "${BASE_URL}/Godot_v${TARGET_TAG}_export_templates.tpz"
 
           unzip -q godot.zip
-          mv "Godot_v${TARGET_TAG}_linux.x86_64" /usr/local/bin/godot
-          chmod +x /usr/local/bin/godot
+          GODOT_BIN="Godot_v${TARGET_TAG}_linux.x86_64"
+          if [ ! -f "$GODOT_BIN" ]; then
+            GODOT_BIN="$(find . -maxdepth 1 -type f -name 'Godot_*_linux.x86_64' | head -n 1)"
+          fi
+          sudo install -m 0755 "$GODOT_BIN" /usr/local/bin/godot
 
           TEMPLATE_DEST="$HOME/.local/share/godot/export_templates/${TEMPLATE_DIR_NAME}"
           mkdir -p "$TEMPLATE_DEST"
           unzip -q templates.tpz
           mv templates/* "$TEMPLATE_DEST/"
+          ls -lh "$TEMPLATE_DEST/android_debug.apk"
 
           echo "GODOT_MAJOR_MINOR=${MAJOR_MINOR}" >> "$GITHUB_ENV"
           godot --version
@@ -101,31 +122,22 @@ jobs:
       - name: 6. Configurar rutas de Android SDK, JDK 17 y Debug Keystore en Godot
         run: |
           mkdir -p "$HOME/.config/godot"
-          ANDROID_SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          ANDROID_SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           KEYSTORE_PATH="$HOME/.android/debug.keystore"
 
           for CFG_FILE in \
             "$HOME/.config/godot/editor_settings-4.tres" \
-            "$HOME/.config/godot/editor_settings-${GODOT_MAJOR_MINOR}.tres" \
-            "$HOME/.config/godot/editor_settings-4.7.tres"; do
-            cat <<EOF > "$CFG_FILE"
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/android_sdk_path = "${ANDROID_SDK_DIR}"
-          export/android/java_sdk_path = "${JAVA_HOME}"
-          export/android/debug_keystore = "${KEYSTORE_PATH}"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_pass = "android"
-          EOF
+            "$HOME/.config/godot/editor_settings-${GODOT_MAJOR_MINOR}.tres"; do
+            printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' \
+              "${ANDROID_SDK_DIR}" "${JAVA_HOME}" "${KEYSTORE_PATH}" > "$CFG_FILE"
           done
 
       - name: 7. Importar recursos 3D/texturas y exportar APK Debug (build/Futsal3D.apk)
         env:
-          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.os == 'Linux' && '/home/runner/.android/debug.keystore' || '' }}
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: "androiddebugkey"
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: "android"
         run: |
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
           mkdir -p build
 
           echo "Importando activos del proyecto (.glb, texturas, escenas) en modo headless..."
